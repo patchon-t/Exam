@@ -44,6 +44,17 @@ Open a file from the command line (each file gets its own window):
 cargo run --release -- "Budget 2027.xlsx"
 ```
 
+## AppImage
+
+GitHub Actions builds Exam as an AppImage (one file, no install) on every push: open the repository's **Actions** tab, pick the latest *AppImage* run, and download **Exam-AppImage** under *Artifacts*. Pushing a tag such as `v0.1.0` also attaches the AppImage to a release.
+
+```bash
+chmod +x Exam-0.1.0-x86_64.AppImage
+./Exam-0.1.0-x86_64.AppImage
+```
+
+It needs glibc 2.39 or newer (Ubuntu 24.04, Fedora 40, Debian 13, Arch and newer). To build it yourself: `tools/build-appimage.sh`.
+
 ## Install, and open .xlsx files with Exam
 
 `tools/install.sh` builds Exam and installs it for your user in `~/.local` (no root needed), with a menu entry and icon:
