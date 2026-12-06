@@ -1,10 +1,11 @@
 //! Exam: a spreadsheet for Linux, part of the Door for Penguin project.
 //!
-//! Step 2: the window with every part in place, styled for the desktop it runs
-//! on. There is no spreadsheet logic yet.
+//! The window, styled for the desktop it runs on, opens and saves Excel
+//! workbooks (.xlsx is the default format). Editing cells comes next.
 
 mod backstage;
 mod desktop;
+mod document;
 mod grid_view;
 mod icons;
 mod ribbon;
@@ -19,7 +20,10 @@ pub const APP_ID: &str = "io.github.patchon_t.Exam";
 const HELP: &str = "\
 Exam — a spreadsheet for Linux (a Door for Penguin project)
 
-Usage: exam [OPTIONS]
+Usage: exam [OPTIONS] [FILE...]
+
+Opens each FILE in its own window. Exam opens .xlsx, .xlsm, .xlsb, .xls
+and .ods files, and saves Excel workbooks (.xlsx).
 
 Options:
   --desktop <ID>      Use another desktop's style (to preview it)
@@ -41,6 +45,7 @@ struct Options {
     titlebar: Option<desktop::TitleBar>,
     scheme: theme::Scheme,
     print_desktop: bool,
+    files: Vec<std::path::PathBuf>,
 }
 
 fn parse_args() -> Result<Options, String> {
@@ -50,6 +55,7 @@ fn parse_args() -> Result<Options, String> {
         titlebar: None,
         scheme: theme::Scheme::System,
         print_desktop: false,
+        files: Vec::new(),
     };
     if let Some(v) = env("EXAM_DESKTOP") {
         o.desktop = Some(Desktop::from_id(&v).ok_or(format!("Unknown EXAM_DESKTOP value: {v}"))?);
@@ -80,10 +86,22 @@ fn parse_args() -> Result<Options, String> {
                 print!("{HELP}");
                 std::process::exit(0);
             }
+            "--" => o.files.extend(args.by_ref().map(absolute)),
+            other if !other.starts_with('-') || other == "-" => o.files.push(absolute(a)),
             other => return Err(format!("Unknown option: {other}\nRun with --help to see the options.")),
         }
     }
     Ok(o)
+}
+
+/// A file path or file:// URI from the command line, made absolute.
+fn absolute(arg: String) -> std::path::PathBuf {
+    if arg.starts_with("file://") {
+        if let Some(p) = gio::File::for_uri(&arg).path() {
+            return p;
+        }
+    }
+    std::path::absolute(&arg).unwrap_or_else(|_| arg.into())
 }
 
 fn make_profile(o: &Options) -> Profile {
@@ -130,7 +148,12 @@ fn main() -> glib::ExitCode {
         gtk::Window::set_default_icon_name(APP_ID);
         theme::init(&profile, opts.scheme);
         icons::init();
-        window::build(app, profile).present();
+        if opts.files.is_empty() {
+            window::build(app, profile, None).present();
+        }
+        for f in &opts.files {
+            window::build(app, profile, Some(f.clone())).present();
+        }
     });
     // Our own options are parsed above, so GTK only sees the program name.
     app.run_with_args(&[std::env::args().next().unwrap_or_default()])

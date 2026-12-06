@@ -4,3 +4,7 @@ description = "Spreadsheet engine for Exam, part of the Door for Penguin project
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+
+[dependencies]
+calamine = "0.39.0"
+rust_xlsxwriter = "0.105.0"

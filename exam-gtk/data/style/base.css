@@ -201,8 +201,15 @@ window.exam .backstage-nav button image { color: @exam_on_accent; }
   background-color: @exam_bg;
 }
 window.exam .tile-preview image { color: @exam_accent_ink; }
+.backstage-subtitle { font-weight: 700; font-size: 1.15em; margin-top: 8px; }
 .recent-head { font-weight: 700; padding: 10px 6px; border-bottom: 1px solid @exam_line; }
-.recent-cell { padding: 10px 6px; border-bottom: 1px solid @exam_line; }
+.recent-empty { padding: 14px 6px; color: @exam_muted; }
+window.exam button.recent-row {
+  padding: 10px 6px; border-radius: 0; border: none; box-shadow: none; background: none;
+  border-bottom: 1px solid @exam_line; font-weight: normal;
+}
+window.exam button.recent-row:hover { background-color: @exam_hover; }
+.recent-name { font-weight: 600; }
 
 /* Keyboard focus ring in the primary colour. */
 window.exam button:focus-visible, window.exam checkbutton:focus-visible check { outline: 2px solid alpha(@exam_accent, 0.8); outline-offset: -2px; }

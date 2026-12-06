@@ -1,7 +1,14 @@
 //! Spreadsheet engine for Exam (Door for Penguin project).
 //!
-//! Step 2 only needs cell names and number display. The formula engine,
-//! cell storage and file formats arrive in later steps.
+//! Holds the workbook (sheets and cells), reads and writes files (.xlsx is the
+//! default format), and turns cell positions into names. The formula engine
+//! arrives in a later step; formulas are kept as text with their last result.
+
+pub mod file;
+mod workbook;
+
+pub use file::{FileError, FileKind};
+pub use workbook::{Cell, Sheet, Value, Workbook};
 
 /// Column name for a 0-based column index: 0 → "A", 25 → "Z", 26 → "AA".
 pub fn column_name(index: usize) -> String {

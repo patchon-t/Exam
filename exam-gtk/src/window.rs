@@ -3,16 +3,19 @@
 use crate::{
     backstage,
     desktop::{Profile, TitleBar},
+    document::Document,
     grid_view::GridView,
     icons,
     ribbon::Ribbon,
     theme,
 };
+use exam_core::{format_number, Workbook};
 use gtk::{gio, glib, prelude::*};
-use exam_core::format_number;
-use std::{cell::Cell, rc::Rc};
-
-const DOC_NAME: &str = "Budget 2027.exam";
+use std::{
+    cell::{Cell, RefCell},
+    path::PathBuf,
+    rc::Rc,
+};
 
 fn icon_button(icon: &str, tip: &str, command: Option<&str>) -> gtk::Button {
     let b = gtk::Button::new();
@@ -47,7 +50,9 @@ fn logo(profile: &Profile) -> gtk::Image {
 fn quick_access() -> gtk::Box {
     let bx = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     bx.add_css_class("quick-access");
-    bx.append(&icon_button("save", "Save (Ctrl+S)", Some("Save")));
+    let save = icon_button("save", "Save (Ctrl+S)", None);
+    save.set_action_name(Some("win.save"));
+    bx.append(&save);
     bx.append(&icon_button("undo", "Undo (Ctrl+Z)", Some("Undo")));
     bx.append(&icon_button("redo", "Redo (Ctrl+Y)", Some("Redo")));
     bx
@@ -62,15 +67,17 @@ fn search_entry() -> gtk::SearchEntry {
     e
 }
 
-fn title_label() -> gtk::Box {
+/// The document name and its state ("— Saved"); `Document` keeps them up to date.
+fn title_label() -> (gtk::Box, gtk::Label, gtk::Label) {
     let bx = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    let t = gtk::Label::new(Some(DOC_NAME));
+    let t = gtk::Label::new(None);
     t.add_css_class("doc-title");
-    let s = gtk::Label::new(Some("— Saved"));
+    t.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    let s = gtk::Label::new(None);
     s.add_css_class("doc-state");
     bx.append(&t);
     bx.append(&s);
-    bx
+    (bx, t, s)
 }
 
 struct StatusBar {
@@ -144,31 +151,11 @@ impl StatusBar {
     }
 }
 
-fn sheet_tabs() -> gtk::Box {
-    let bx = gtk::Box::new(gtk::Orientation::Horizontal, 2);
-    bx.add_css_class("sheet-tabs");
-    bx.append(&icon_button("chevron_left", "Previous sheet", Some("Previous sheet")));
-    bx.append(&icon_button("chevron_right", "Next sheet", Some("Next sheet")));
-    let mut first: Option<gtk::ToggleButton> = None;
-    for name in ["Budget", "Savings", "Notes"] {
-        let t = gtk::ToggleButton::with_label(name);
-        t.add_css_class("sheet-tab");
-        if let Some(f) = &first {
-            t.set_group(Some(f));
-        } else {
-            t.set_active(true);
-            first = Some(t.clone());
-        }
-        bx.append(&t);
-    }
-    bx.append(&icon_button("add", "New sheet", Some("New sheet")));
-    bx
-}
-
-pub fn build(app: &gtk::Application, profile: Profile) -> gtk::ApplicationWindow {
+/// Build a window; with `file`, open that file in it.
+pub fn build(app: &gtk::Application, profile: Profile, open_file: Option<PathBuf>) -> gtk::ApplicationWindow {
     let window = gtk::ApplicationWindow::builder()
         .application(app)
-        .title(format!("{DOC_NAME} — Exam"))
+        .title("Exam")
         .default_width(1400)
         .default_height(860)
         .icon_name(crate::APP_ID)
@@ -192,6 +179,7 @@ pub fn build(app: &gtk::Application, profile: Profile) -> gtk::ApplicationWindow
     });
 
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let mut title = None;
 
     // 1. Title bar.
     match profile.titlebar {
@@ -200,7 +188,9 @@ pub fn build(app: &gtk::Application, profile: Profile) -> gtk::ApplicationWindow
             header.add_css_class("exam-titlebar");
             header.pack_start(&logo(&profile));
             header.pack_start(&quick_access());
-            header.set_title_widget(Some(&title_label()));
+            let (bx, t, st) = title_label();
+            header.set_title_widget(Some(&bx));
+            title = Some((t, st));
             header.pack_end(&search_entry());
             if profile.forced {
                 // Previewing another desktop: use that desktop's usual window buttons.
@@ -222,7 +212,9 @@ pub fn build(app: &gtk::Application, profile: Profile) -> gtk::ApplicationWindow
             start.append(&quick_access());
             bar.set_start_widget(Some(&start));
             if profile.titlebar == TitleBar::None {
-                bar.set_center_widget(Some(&title_label()));
+                let (bx, t, st) = title_label();
+                bar.set_center_widget(Some(&bx));
+                title = Some((t, st));
             }
             bar.set_end_widget(Some(&search_entry()));
             content.append(&bar);
@@ -259,7 +251,8 @@ pub fn build(app: &gtk::Application, profile: Profile) -> gtk::ApplicationWindow
     }
 
     // 5–6. Cell grid.
-    let grid = GridView::new();
+    let book = Rc::new(RefCell::new(Workbook::sample()));
+    let grid = GridView::new(book.clone());
     let grid_frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
     grid_frame.add_css_class("grid-frame");
     grid_frame.append(&grid.widget);
@@ -267,11 +260,13 @@ pub fn build(app: &gtk::Application, profile: Profile) -> gtk::ApplicationWindow
 
     // 7–8. Sheet tabs and status bar.
     let status = Rc::new(StatusBar::new());
+    let st = status.clone();
+    let doc = Document::new(&window, book, grid.clone(), title, move |m| st.message(m));
 
     sheet_page.append(&ribbon.body);
     sheet_page.append(&fbar);
     sheet_page.append(&grid_frame);
-    sheet_page.append(&sheet_tabs());
+    sheet_page.append(&doc.sheet_tabs());
     sheet_page.append(&status.root);
 
     // Selection → name box, formula bar and status bar.
@@ -317,7 +312,8 @@ pub fn build(app: &gtk::Application, profile: Profile) -> gtk::ApplicationWindow
     stack.set_transition_type(gtk::StackTransitionType::Crossfade);
     stack.set_transition_duration(150);
     stack.add_named(&sheet_page, Some("sheet"));
-    stack.add_named(&backstage::build(), Some("file"));
+    let file_view = backstage::build();
+    stack.add_named(&file_view.root, Some("file"));
     stack.set_vexpand(true);
     content.append(&stack);
     window.set_child(Some(&content));
@@ -334,6 +330,7 @@ pub fn build(app: &gtk::Application, profile: Profile) -> gtk::ApplicationWindow
     let file = gio::SimpleAction::new("file", None);
     let (s, tabs) = (stack.clone(), ribbon.tab_bar.clone());
     file.connect_activate(move |_, _| {
+        file_view.refresh();
         s.set_visible_child_name("file");
         tabs.set_visible(false);
     });
@@ -355,10 +352,37 @@ pub fn build(app: &gtk::Application, profile: Profile) -> gtk::ApplicationWindow
 
     app.set_accels_for_action("win.toggle-ribbon", &["<Control>F1"]);
     app.set_accels_for_action("win.back", &["Escape"]);
-    app.set_accels_for_action("win.command::Save", &["<Control>s"]);
+    // File actions. Exam saves Excel workbooks (.xlsx).
+    let add = |name: &str, f: fn(&Rc<Document>)| {
+        let a = gio::SimpleAction::new(name, None);
+        let d = doc.clone();
+        a.connect_activate(move |_, _| f(&d));
+        window.add_action(&a);
+    };
+    add("new", Document::new_blank);
+    add("sample", Document::new_sample);
+    add("open", Document::open);
+    add("save", Document::save);
+    add("save-as", Document::save_as);
+    let open_path = gio::SimpleAction::new("open-path", Some(glib::VariantTy::STRING));
+    let d = doc.clone();
+    open_path.connect_activate(move |_, p| {
+        if let Some(path) = p.and_then(|v| v.get::<String>()) {
+            d.open_path(path.into());
+        }
+    });
+    window.add_action(&open_path);
+
+    app.set_accels_for_action("win.new", &["<Control>n"]);
+    app.set_accels_for_action("win.open", &["<Control>o"]);
+    app.set_accels_for_action("win.save", &["<Control>s"]);
+    app.set_accels_for_action("win.save-as", &["<Control><Shift>s"]);
     app.set_accels_for_action("win.command::Undo", &["<Control>z"]);
     app.set_accels_for_action("win.command::Redo", &["<Control>y", "<Control><Shift>z"]);
 
+    if let Some(path) = open_file {
+        doc.open_path(path);
+    }
     grid.focus();
     window
 }

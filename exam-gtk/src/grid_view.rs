@@ -1,13 +1,13 @@
 //! The cell grid. Only the visible cells are drawn, so very large sheets stay
 //! fast. Column and row headers stay in place while the cells scroll.
 //!
-//! Step 2 shows sample data and lets you select cells; typing and formulas
-//! come in steps 3 and 4.
+//! It shows one sheet of the open workbook and lets you select cells; typing
+//! and formulas come in steps 3 and 4.
 
 use crate::theme;
+use exam_core::{column_name, range_name, Cell, Sheet, Value, Workbook};
 use gtk::{gdk, glib, pango, prelude::*};
-use exam_core::{column_name, format_number, range_name};
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{cell::RefCell, rc::Rc};
 
 const COLS: usize = 16_384;
 const ROWS: usize = 1_048_576;
@@ -15,20 +15,6 @@ const COL_W: f64 = 90.0;
 const ROW_H: f64 = 24.0;
 const HEAD_W: f64 = 48.0;
 const HEAD_H: f64 = 24.0;
-
-#[derive(Clone)]
-enum Value {
-    Text(String),
-    Number(f64),
-}
-
-#[derive(Clone)]
-struct Cell {
-    value: Value,
-    formula: Option<String>,
-    bold: bool,
-    tinted: bool,
-}
 
 /// What the rest of the window needs after the selection changes.
 pub struct SelectionInfo {
@@ -41,7 +27,8 @@ pub struct SelectionInfo {
 type SelectionCallback = Box<dyn Fn(&SelectionInfo)>;
 
 struct State {
-    cells: HashMap<(usize, usize), Cell>,
+    book: Rc<RefCell<Workbook>>,
+    sheet: usize,
     anchor: (usize, usize),
     cursor: (usize, usize),
     zoom: f64,
@@ -55,47 +42,6 @@ pub struct GridView {
     hadj: gtk::Adjustment,
     vadj: gtk::Adjustment,
     state: Rc<RefCell<State>>,
-}
-
-fn sample_cells() -> HashMap<(usize, usize), Cell> {
-    let mut m = HashMap::new();
-    let mut put = |c: usize, r: usize, v: Value, f: Option<String>| {
-        let header = r == 0 || r == 4;
-        m.insert(
-            (c, r),
-            Cell {
-                value: v,
-                formula: f,
-                bold: header && c < 5,
-                tinted: r == 0 && c < 5,
-            },
-        );
-    };
-    for (c, t) in ["Item", "Jan", "Feb", "Mar", "Total"].iter().enumerate() {
-        put(c, 0, Value::Text(t.to_string()), None);
-    }
-    let rows = [
-        ("Rent", [8000.0, 8000.0, 8000.0]),
-        ("Food", [4500.0, 5200.0, 4800.0]),
-        ("Transport", [1200.0, 1100.0, 1350.0]),
-    ];
-    let mut totals = [0.0; 3];
-    for (i, (name, vals)) in rows.iter().enumerate() {
-        let r = i + 1;
-        put(0, r, Value::Text(name.to_string()), None);
-        for (j, v) in vals.iter().enumerate() {
-            put(j + 1, r, Value::Number(*v), None);
-            totals[j] += v;
-        }
-        put(4, r, Value::Number(vals.iter().sum()), Some(format!("=SUM(B{0}:D{0})", r + 1)));
-    }
-    put(0, 4, Value::Text("Total".into()), None);
-    for (j, t) in totals.iter().enumerate() {
-        let col = column_name(j + 1);
-        put(j + 1, 4, Value::Number(*t), Some(format!("=SUM({col}2:{col}4)")));
-    }
-    put(4, 4, Value::Number(totals.iter().sum()), Some("=SUM(B5:D5)".into()));
-    m
 }
 
 struct Colors {
@@ -142,7 +88,7 @@ fn colors(dark: bool) -> Colors {
 }
 
 impl GridView {
-    pub fn new() -> GridView {
+    pub fn new(book: Rc<RefCell<Workbook>>) -> GridView {
         let area = gtk::DrawingArea::new();
         area.set_hexpand(true);
         area.set_vexpand(true);
@@ -156,7 +102,8 @@ impl GridView {
         widget.attach(&gtk::Scrollbar::new(gtk::Orientation::Horizontal, Some(&hadj)), 0, 1, 1, 1);
 
         let state = Rc::new(RefCell::new(State {
-            cells: sample_cells(),
+            book,
+            sheet: 0,
             anchor: (1, 4),
             cursor: (1, 4),
             zoom: 1.0,
@@ -342,28 +289,41 @@ impl GridView {
 
     fn info(&self) -> SelectionInfo {
         let s = self.state.borrow();
+        let book = s.book.borrow();
         let (a, b) = (s.anchor, s.cursor);
+        let (c1, c2, r1, r2) = (a.0.min(b.0), a.0.max(b.0), a.1.min(b.1), a.1.max(b.1));
         let (mut count, mut sum) = (0, 0.0);
-        for ((c, r), cell) in &s.cells {
-            if (a.0.min(b.0)..=a.0.max(b.0)).contains(c) && (a.1.min(b.1)..=a.1.max(b.1)).contains(r) {
+        let mut content = String::new();
+        if let Some(sheet) = book.sheets.get(s.sheet) {
+            for (_, cell) in cells_in(sheet, r1, r2, c1, c2) {
                 if let Value::Number(n) = cell.value {
                     count += 1;
                     sum += n;
                 }
             }
+            if let Some(cell) = sheet.get(a.1 as u32, a.0 as u32) {
+                content = cell.formula.clone().unwrap_or_else(|| cell.value.raw());
+            }
         }
-        let content = s.cells.get(&a).map_or(String::new(), |cell| {
-            cell.formula.clone().unwrap_or_else(|| match &cell.value {
-                Value::Text(t) => t.clone(),
-                Value::Number(n) => n.to_string(),
-            })
-        });
         SelectionInfo {
             name: range_name(a, b),
             content,
             count,
             sum,
         }
+    }
+
+    /// Show another sheet of the workbook.
+    pub fn show_sheet(&self, index: usize) {
+        self.state.borrow_mut().sheet = index;
+        self.select((0, 0), (0, 0));
+        self.hadj.set_value(0.0);
+        self.vadj.set_value(0.0);
+    }
+
+    /// Call after the workbook was replaced (New, Open): back to the first sheet, cell A1.
+    pub fn reload(&self) {
+        self.show_sheet(0);
     }
 
     fn draw(&self, area: &gtk::DrawingArea, cr: &gtk::cairo::Context, w: f64, h: f64) {
@@ -386,10 +346,24 @@ impl GridView {
         set(col.view);
         let _ = cr.paint();
 
-        // Tinted header row of the sample table.
-        for ((c, r), cell) in &s.cells {
-            if cell.tinted && (first_c..last_c).contains(c) && (first_r..last_r).contains(r) {
-                cr.set_source_rgba(ACCENT.0, ACCENT.1, ACCENT.2, 0.18);
+        let book = s.book.borrow();
+        let empty = Sheet::default();
+        let sheet = book.sheets.get(s.sheet).unwrap_or(&empty);
+        let visible: Vec<_> = cells_in(sheet, first_r, last_r.saturating_sub(1), first_c, last_c.saturating_sub(1)).collect();
+        // Cell background colours from the file.
+        for ((c, r), cell) in &visible {
+            if let Some(rgb) = cell.fill {
+                let (fr, fg, fb) = (
+                    (rgb >> 16) as f64 / 255.0,
+                    ((rgb >> 8) & 255) as f64 / 255.0,
+                    (rgb & 255) as f64 / 255.0,
+                );
+                if theme::is_dark() {
+                    // Keep the colour recognisable without glaring on a dark grid.
+                    cr.set_source_rgba(fr, fg, fb, 0.35);
+                } else {
+                    cr.set_source_rgb(fr, fg, fb);
+                }
                 cr.rectangle(x_of(*c), y_of(*r), cw, rh);
                 let _ = cr.fill();
             }
@@ -425,21 +399,33 @@ impl GridView {
         let mut fd_bold = fd.clone();
         fd_bold.set_weight(pango::Weight::Bold);
         let pad = 6.0 * s.zoom;
-        for ((c, r), cell) in &s.cells {
-            if !(first_c..last_c).contains(c) || !(first_r..last_r).contains(r) {
+        for (i, ((c, r), cell)) in visible.iter().enumerate() {
+            let text = cell.value.display();
+            if text.is_empty() {
                 continue;
             }
-            let (text, right) = match &cell.value {
-                Value::Text(t) => (t.clone(), false),
-                Value::Number(n) => (format_number(*n), true),
-            };
+            let right = matches!(cell.value, Value::Number(_));
+            let center = matches!(cell.value, Value::Bool(_) | Value::Error(_));
             let layout = area.create_pango_layout(Some(&text));
             layout.set_font_description(Some(if cell.bold { &fd_bold } else { &fd }));
             let (tw, th) = layout.pixel_size();
-            let x = if right { x_of(*c) + cw - pad - tw as f64 } else { x_of(*c) + pad };
+            let x = if right {
+                x_of(*c) + cw - pad - tw as f64
+            } else if center {
+                x_of(*c) + (cw - tw as f64) / 2.0
+            } else {
+                x_of(*c) + pad
+            };
             let y = y_of(*r) + (rh - th as f64) / 2.0;
             cr.save().ok();
-            cr.rectangle(x_of(*c), y_of(*r), cw, rh);
+            // Text may run into empty cells to the right, as in Excel; numbers stay inside.
+            // Text stops at the next filled cell in the same row.
+            let next_x = match visible.get(i + 1) {
+                Some(((nc, nr), _)) if nr == r => x_of(*nc),
+                _ => w,
+            };
+            let spill = if right || center { cw } else { (next_x - x_of(*c)).max(cw) };
+            cr.rectangle(x_of(*c), y_of(*r), spill, rh);
             cr.clip();
             set(col.text);
             cr.move_to(x, y);
@@ -513,4 +499,14 @@ impl GridView {
         cr.line_to(HEAD_W - 0.5, h);
         let _ = cr.stroke();
     }
+}
+
+/// Cells in rows r1..=r2 and columns c1..=c2, as ((column, row), cell).
+fn cells_in(sheet: &Sheet, r1: usize, r2: usize, c1: usize, c2: usize) -> impl Iterator<Item = ((usize, usize), &Cell)> {
+    let (r1, r2) = (r1.min(u32::MAX as usize) as u32, r2.min(u32::MAX as usize) as u32);
+    sheet
+        .cells
+        .range((r1, 0)..=(r2, u32::MAX))
+        .filter(move |((_, c), _)| (*c as usize) >= c1 && (*c as usize) <= c2)
+        .map(|((r, c), cell)| ((*c as usize, *r as usize), cell))
 }
