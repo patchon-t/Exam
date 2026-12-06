@@ -163,9 +163,8 @@ pub struct SelectionInfo {
     pub content: String,
     pub count: usize,
     pub sum: f64,
-    /// Formatting and value of the active cell, for the ribbon.
+    /// Formatting of the active cell, for the ribbon.
     pub style: Style,
-    pub value: Option<Value>,
 }
 
 /// How the cell editor was opened, as in Excel: by typing ("Enter" mode:
@@ -369,7 +368,7 @@ impl GridView {
         // Click and drag to select; double-click to edit.
         let drag = gtk::GestureDrag::new();
         let me = gv.clone();
-        drag.connect_drag_begin(move |_, x, y| {
+        drag.connect_drag_begin(move |d, x, y| {
             let Some(cell) = me.hit(x, y) else { return };
             if me.can_point() {
                 me.point_at(cell, cell, true);
@@ -377,7 +376,13 @@ impl GridView {
             }
             me.commit_edit();
             me.area.grab_focus();
-            me.select(cell, cell);
+            // Shift+click extends the selection from the active cell.
+            if d.current_event_state().contains(gdk::ModifierType::SHIFT_MASK) {
+                let anchor = me.state.borrow().anchor;
+                me.select(anchor, cell);
+            } else {
+                me.select(cell, cell);
+            }
         });
         let me = gv.clone();
         drag.connect_drag_update(move |d, ox, oy| {
@@ -542,13 +547,16 @@ impl GridView {
         self.place_editor();
     }
 
-    /// Select a cell by name, as typed in the name box. Returns false if the name is not a cell.
+    /// Select a cell or range by name, as typed in the name box ("C12",
+    /// "B3:D5"). Returns false if the name is not a cell or range.
     pub fn go_to(&self, name: &str) -> bool {
-        match exam_core::parse_cell_name(name) {
-            Some((c, r)) if c < COLS && r < ROWS => {
+        let (a, b) = name.split_once(':').unwrap_or((name, name));
+        let ok = |n: &str| exam_core::parse_cell_name(n).filter(|&(c, r)| c < COLS && r < ROWS);
+        match (ok(a), ok(b)) {
+            (Some(a), Some(b)) => {
                 self.commit_edit();
-                self.select((c, r), (c, r));
-                self.scroll_to((c, r));
+                self.select(a, b);
+                self.scroll_to(a);
                 self.area.grab_focus();
                 true
             }
@@ -648,7 +656,7 @@ impl GridView {
         let (c1, c2, r1, r2) = (a.0.min(b.0), a.0.max(b.0), a.1.min(b.1), a.1.max(b.1));
         let (mut count, mut sum) = (0, 0.0);
         let mut content = String::new();
-        let (mut style, mut value) = (Style::default(), None);
+        let mut style = Style::default();
         if let Some(sheet) = book.sheets.get(s.sheet) {
             for (_, cell) in cells_in(sheet, r1, r2, c1, c2) {
                 if let Value::Number(n) = cell.value {
@@ -659,7 +667,6 @@ impl GridView {
             if let Some(cell) = sheet.get(a.1 as u32, a.0 as u32) {
                 content = edit::input_text(cell);
                 style = cell.style.clone();
-                value = Some(cell.value.clone());
             }
         }
         SelectionInfo {
@@ -668,7 +675,6 @@ impl GridView {
             count,
             sum,
             style,
-            value,
         }
     }
 

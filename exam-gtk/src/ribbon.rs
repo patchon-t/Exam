@@ -1,12 +1,19 @@
 //! The ribbon: tab bar (File, Home, Insert, …) and the groups of commands.
 //!
 //! Tabs are described as data in `tabs()`, so adding a command is one line.
-//! Every command button activates `win.command` with its name; in step 2 that
-//! only shows a message, real behaviour arrives in later steps.
+//! Every command button activates `win.command` with its name (the window
+//! decides what it does). The drop-down lists send "font:Name", "size:11"
+//! and "format:Name", the colour palettes "Fill colour=RRGGBB".
+//! `Ribbon::show_style` makes the Home tab show the active cell's formatting.
 
 use crate::icons;
+use exam_core::{numfmt, HAlign, Style, Underline, VAlign};
 use gtk::{gio, glib, prelude::*};
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+};
 
 /// One thing in a ribbon group.
 pub enum Item {
@@ -117,7 +124,141 @@ pub const FORMATS: &[&str] = &[
     "Fraction",
     "Scientific",
     "Text",
+    "Custom",
 ];
+
+/// Cell styles in the Cell Styles menu: (name, style).
+pub fn cell_styles() -> Vec<(&'static str, Style)> {
+    use exam_core::{Borders, Line, LineKind};
+    let fill = |fill: u32, color: u32| Style {
+        fill: Some(fill),
+        color: Some(color),
+        ..Style::default()
+    };
+    let thin = |c: u32| {
+        Some(Line {
+            kind: LineKind::Thin,
+            color: Some(c),
+        })
+    };
+    let boxed = |c: u32| Borders {
+        top: thin(c),
+        bottom: thin(c),
+        left: thin(c),
+        right: thin(c),
+    };
+    vec![
+        ("Normal", Style::default()),
+        ("Good", fill(0xC6EFCE, 0x006100)),
+        ("Bad", fill(0xFFC7CE, 0x9C0006)),
+        ("Neutral", fill(0xFFEB9C, 0x9C5700)),
+        (
+            "Accent",
+            Style {
+                fill: Some(0x3FDE71),
+                bold: true,
+                ..Style::default()
+            },
+        ),
+        (
+            "Title",
+            Style {
+                size: Some(18.0),
+                color: Some(0x1F3A2A),
+                ..Style::default()
+            },
+        ),
+        (
+            "Heading 1",
+            Style {
+                size: Some(15.0),
+                bold: true,
+                color: Some(0x1F3A2A),
+                borders: Borders {
+                    bottom: Some(Line {
+                        kind: LineKind::Thick,
+                        color: Some(0x3FDE71),
+                    }),
+                    ..Borders::default()
+                },
+                ..Style::default()
+            },
+        ),
+        (
+            "Heading 2",
+            Style {
+                size: Some(13.0),
+                bold: true,
+                color: Some(0x1F3A2A),
+                borders: Borders {
+                    bottom: Some(Line {
+                        kind: LineKind::Medium,
+                        color: Some(0xA8EFC0),
+                    }),
+                    ..Borders::default()
+                },
+                ..Style::default()
+            },
+        ),
+        (
+            "Total",
+            Style {
+                bold: true,
+                borders: Borders {
+                    top: Some(Line::new(LineKind::Thin)),
+                    bottom: Some(Line::new(LineKind::Double)),
+                    ..Borders::default()
+                },
+                ..Style::default()
+            },
+        ),
+        (
+            "Note",
+            Style {
+                fill: Some(0xFFFFCC),
+                borders: boxed(0xB2B2B2),
+                ..Style::default()
+            },
+        ),
+        (
+            "Input",
+            Style {
+                fill: Some(0xFFCC99),
+                color: Some(0x3F3F76),
+                borders: boxed(0x7F7F7F),
+                ..Style::default()
+            },
+        ),
+    ]
+}
+
+/// Currencies in the ฿ menu: (menu item, symbol).
+pub const CURRENCIES: &[(&str, &str)] = &[
+    ("฿ Thai Baht", "฿"),
+    ("$ US Dollar", "$"),
+    ("€ Euro", "€"),
+    ("£ Pound", "£"),
+    ("¥ Yen", "¥"),
+];
+
+/// Colours in the fill and font colour palettes: the theme colours, then
+/// the standard ones.
+const THEME_COLORS: [u32; 10] = [
+    0xFFFFFF, 0x000000, 0xE7E6E6, 0x44546A, 0x4472C4, 0xED7D31, 0xA5A5A5, 0xFFC000, 0x5B9BD5, 0x70AD47,
+];
+const STANDARD_COLORS: [u32; 10] = [
+    0xC00000, 0xFF0000, 0xFFC000, 0xFFFF00, 0x92D050, 0x00B050, 0x00B0F0, 0x0070C0, 0x002060, 0x7030A0,
+];
+
+/// A colour made lighter (t > 0) or darker (t < 0).
+fn tint(c: u32, t: f64) -> u32 {
+    let ch = |shift: u32| {
+        let v = ((c >> shift) & 255) as f64;
+        let v = if t >= 0.0 { v + (255.0 - v) * t } else { v * (1.0 + t) };
+        (v.round() as u32).min(255) << shift
+    };
+    ch(16) | ch(8) | ch(0)
+}
 
 /// All ribbon tabs, left to right. Matches docs/DESIGN.md §2.3.
 pub fn tabs() -> Vec<(&'static str, Vec<Group>)> {
@@ -452,7 +593,25 @@ fn menu_items(name: &str) -> Vec<String> {
             "Right Border",
             "No Border",
             "All Borders",
+            "Outside Borders",
             "Thick Box Border",
+            "Bottom Double Border",
+            "Thick Bottom Border",
+            "Top and Bottom Border",
+        ],
+        "Currency (฿)" => &["฿ Thai Baht", "$ US Dollar", "€ Euro", "£ Pound", "¥ Yen"],
+        "Cell Styles" => &[
+            "Normal",
+            "Good",
+            "Bad",
+            "Neutral",
+            "Accent",
+            "Title",
+            "Heading 1",
+            "Heading 2",
+            "Total",
+            "Note",
+            "Input",
         ],
         "AutoSum" => &["Sum", "Average", "Count Numbers", "Max", "Min", "More Functions…"],
         "Clear" => &["Clear All", "Clear Formats", "Clear Contents", "Clear Comments"],
@@ -506,6 +665,123 @@ fn command_button(child: &gtk::Widget, name: &str, menu: bool) -> gtk::Widget {
     }
 }
 
+/// The Home tab controls that show the active cell's formatting.
+#[derive(Default)]
+pub struct Controls {
+    /// Buttons by command name.
+    buttons: RefCell<HashMap<String, Vec<gtk::Widget>>>,
+    font: RefCell<Option<(gtk::DropDown, gtk::StringList)>>,
+    size: RefCell<Option<(gtk::DropDown, gtk::StringList)>>,
+    format: RefCell<Option<gtk::DropDown>>,
+    /// True while the drop-down lists are set to the cell's formatting, so
+    /// that does not count as a choice.
+    updating: Cell<bool>,
+}
+
+thread_local! {
+    /// Controls of the ribbon being built (one window at a time).
+    static BUILDING: RefCell<Option<Rc<Controls>>> = const { RefCell::new(None) };
+}
+
+fn register(name: &str, w: &gtk::Widget) {
+    BUILDING.with(|b| {
+        if let Some(c) = b.borrow().as_ref() {
+            c.buttons.borrow_mut().entry(name.to_string()).or_default().push(w.clone());
+        }
+    });
+}
+
+fn controls() -> Option<Rc<Controls>> {
+    BUILDING.with(|b| b.borrow().clone())
+}
+
+/// Index of `item` in a string list, adding it at the end if it is missing.
+fn select_text(dd: &gtk::DropDown, list: &gtk::StringList, item: &str) {
+    let n = list.n_items();
+    let found = (0..n).find(|&i| list.string(i).is_some_and(|s| s == item));
+    let i = found.unwrap_or_else(|| {
+        list.append(item);
+        n
+    });
+    if dd.selected() != i {
+        dd.set_selected(i);
+    }
+}
+
+/// The colour palette of the fill and font colour buttons.
+fn palette(tip: &'static str, current: Rc<Cell<u32>>, bar: gtk::DrawingArea, main: gtk::Button) -> gtk::Popover {
+    let pop = gtk::Popover::new();
+    let bx = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    bx.set_margin_top(6);
+    bx.set_margin_bottom(6);
+    bx.set_margin_start(6);
+    bx.set_margin_end(6);
+    let none_label = if tip == "Fill colour" { "No Fill" } else { "Automatic" };
+    let none = gtk::Button::with_label(none_label);
+    none.add_css_class("flat");
+    none.set_action_name(Some("win.command"));
+    none.set_action_target_value(Some(&format!("{tip}=none").to_variant()));
+    let p = pop.clone();
+    none.connect_clicked(move |_| p.popdown());
+    bx.append(&none);
+    let swatch = |c: u32| {
+        let b = gtk::Button::new();
+        b.add_css_class("swatch");
+        let d = gtk::DrawingArea::new();
+        d.set_content_width(16);
+        d.set_content_height(16);
+        d.set_draw_func(move |_, cr, w, h| {
+            let f = |s: u32| ((c >> s) & 255) as f64 / 255.0;
+            cr.set_source_rgb(f(16), f(8), f(0));
+            cr.rectangle(0.0, 0.0, w as f64, h as f64);
+            let _ = cr.fill_preserve();
+            cr.set_source_rgba(0.0, 0.0, 0.0, 0.25);
+            cr.set_line_width(1.0);
+            let _ = cr.stroke();
+        });
+        b.set_child(Some(&d));
+        b.set_tooltip_text(Some(&format!("#{c:06X}")));
+        b.set_action_name(Some("win.command"));
+        b.set_action_target_value(Some(&format!("{tip}={c:06X}").to_variant()));
+        let (cur, bar, main, p) = (current.clone(), bar.clone(), main.clone(), pop.clone());
+        b.connect_clicked(move |_| {
+            cur.set(c);
+            bar.queue_draw();
+            main.set_action_target_value(Some(&format!("{tip}={c:06X}").to_variant()));
+            p.popdown();
+        });
+        b
+    };
+    let grid = gtk::Grid::new();
+    grid.set_row_spacing(2);
+    grid.set_column_spacing(2);
+    for (col, &c) in THEME_COLORS.iter().enumerate() {
+        grid.attach(&swatch(c), col as i32, 0, 1, 1);
+        for (row, t) in [0.8, 0.6, 0.4, -0.25, -0.5].iter().enumerate() {
+            grid.attach(&swatch(tint(c, *t)), col as i32, row as i32 + 1, 1, 1);
+        }
+    }
+    bx.append(&grid);
+    let std_label = gtk::Label::new(Some("Standard colours"));
+    std_label.set_halign(gtk::Align::Start);
+    std_label.add_css_class("dim-label");
+    bx.append(&std_label);
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    for &c in &STANDARD_COLORS {
+        row.append(&swatch(c));
+    }
+    bx.append(&row);
+    let more = gtk::Button::with_label("More Colours…");
+    more.add_css_class("flat");
+    more.set_action_name(Some("win.command"));
+    more.set_action_target_value(Some(&format!("{tip}=more").to_variant()));
+    let p = pop.clone();
+    more.connect_clicked(move |_| p.popdown());
+    bx.append(&more);
+    pop.set_child(Some(&bx));
+    pop
+}
+
 fn build_item(item: &Item, compact: bool) -> gtk::Widget {
     let big_size = if compact { 24 } else { 28 };
     match item {
@@ -539,33 +815,73 @@ fn build_item(item: &Item, compact: bool) -> gtk::Widget {
             }
             let w = command_button(bx.upcast_ref(), tip, *menu);
             w.add_css_class("small");
+            if !*menu {
+                register(tip, &w);
+            }
             w
         }
         Item::Color { icon, rgb, tip } => {
+            // Split button: the colour button puts the colour shown under the
+            // icon on the cells, the arrow opens the palette.
+            let (r, gg, b) = *rgb;
+            let to8 = |v: f64| (v * 255.0).round() as u32;
+            let current = Rc::new(Cell::new(to8(r) << 16 | to8(gg) << 8 | to8(b)));
             let bx = gtk::Box::new(gtk::Orientation::Vertical, 1);
             bx.append(&icons::image(icon, 16));
             let bar = gtk::DrawingArea::new();
             bar.set_content_width(16);
             bar.set_content_height(4);
-            let (r, gg, b) = *rgb;
+            let cur = current.clone();
             bar.set_draw_func(move |_, cr, w, h| {
-                cr.set_source_rgb(r, gg, b);
+                let c = cur.get();
+                let f = |s: u32| ((c >> s) & 255) as f64 / 255.0;
+                cr.set_source_rgb(f(16), f(8), f(0));
                 cr.rectangle(0.0, 0.0, w as f64, h as f64);
                 let _ = cr.fill();
             });
             bx.append(&bar);
-            let row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
-            row.append(&bx);
-            row.append(&dropdown_arrow());
-            let b = gtk::MenuButton::new();
-            b.set_child(Some(&row));
-            b.set_menu_model(Some(&menu_model(tip)));
-            b.set_tooltip_text(Some(tip));
-            b.add_css_class("small");
-            b.upcast()
+            let main = gtk::Button::new();
+            main.set_child(Some(&bx));
+            main.set_tooltip_text(Some(tip));
+            set_command(&main, &format!("{tip}={:06X}", current.get()));
+            main.add_css_class("small");
+            let arrow = gtk::MenuButton::new();
+            arrow.set_child(Some(&dropdown_arrow()));
+            arrow.set_popover(Some(&palette(tip, current, bar, main.clone())));
+            arrow.set_tooltip_text(Some(&format!("{tip}: choose a colour")));
+            arrow.add_css_class("small");
+            arrow.add_css_class("split-arrow");
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+            row.append(&main);
+            row.append(&arrow);
+            row.upcast()
         }
         Item::Select { items, width, tip } => {
-            let d = gtk::DropDown::from_strings(items);
+            let list = gtk::StringList::new(items);
+            if *tip == "Font" {
+                // Every font on the system, after the usual ones.
+                let mut names: Vec<String> = gtk::Label::new(None)
+                    .pango_context()
+                    .list_families()
+                    .iter()
+                    .map(|f| f.name().to_string())
+                    .filter(|n| !items.contains(&n.as_str()))
+                    .collect();
+                names.sort_by_key(|n| n.to_lowercase());
+                names.dedup();
+                for n in names {
+                    list.append(&n);
+                }
+            }
+            let d = gtk::DropDown::new(Some(list.clone()), None::<gtk::Expression>);
+            d.set_expression(Some(gtk::PropertyExpression::new(
+                gtk::StringObject::static_type(),
+                None::<gtk::Expression>,
+                "string",
+            )));
+            if *tip == "Font" {
+                d.set_enable_search(true);
+            }
             d.set_size_request(*width, -1);
             d.set_tooltip_text(Some(tip));
             d.set_valign(gtk::Align::Center);
@@ -573,6 +889,30 @@ fn build_item(item: &Item, compact: bool) -> gtk::Widget {
                 d.set_selected(3); // 11
             }
             d.add_css_class("ribbon-select");
+            let prefix = match *tip {
+                "Font" => "font",
+                "Font size" => "size",
+                _ => "format",
+            };
+            if let Some(c) = controls() {
+                match prefix {
+                    "font" => *c.font.borrow_mut() = Some((d.clone(), list.clone())),
+                    "size" => *c.size.borrow_mut() = Some((d.clone(), list.clone())),
+                    _ => *c.format.borrow_mut() = Some(d.clone()),
+                }
+                let c = Rc::downgrade(&c);
+                d.connect_selected_notify(move |d| {
+                    let Some(c) = c.upgrade() else { return };
+                    if c.updating.get() {
+                        return;
+                    }
+                    let Some(item) = d.selected_item().and_downcast::<gtk::StringObject>() else {
+                        return;
+                    };
+                    let cmd = format!("{prefix}:{}", item.string());
+                    let _ = d.activate_action("win.command", Some(&cmd.to_variant()));
+                });
+            }
             d.upcast()
         }
         Item::Check { label, on } => {
@@ -717,6 +1057,7 @@ pub struct Ribbon {
     pub tab_bar: gtk::Box,
     /// The command area; hide it to collapse the ribbon.
     pub body: gtk::Revealer,
+    controls: Rc<Controls>,
 }
 
 impl Ribbon {
@@ -739,6 +1080,8 @@ impl Ribbon {
         body.set_transition_type(gtk::RevealerTransitionType::SlideDown);
         body.set_reveal_child(true);
 
+        let controls = Rc::new(Controls::default());
+        BUILDING.with(|b| *b.borrow_mut() = Some(controls.clone()));
         let fit = Fit::new(&stack);
         let mut first: Option<gtk::ToggleButton> = None;
         for (name, groups) in tabs() {
@@ -821,7 +1164,51 @@ impl Ribbon {
         card.append(&overlay);
         body.set_child(Some(&card));
 
-        Ribbon { tab_bar, body }
+        BUILDING.with(|b| *b.borrow_mut() = None);
+        Ribbon { tab_bar, body, controls }
+    }
+
+    /// Show the formatting of the active cell: pressed B, I, U, alignment
+    /// and Wrap Text buttons, and its font, size and number format.
+    pub fn show_style(&self, st: &Style) {
+        let c = &self.controls;
+        let on = [
+            ("Bold (Ctrl+B)", st.bold),
+            ("Italic (Ctrl+I)", st.italic),
+            ("Underline (Ctrl+U)", st.underline == Underline::Single),
+            ("Double underline", st.underline == Underline::Double),
+            ("Strikethrough", st.strike),
+            ("Top align", st.valign == VAlign::Top),
+            ("Middle align", st.valign == VAlign::Middle),
+            ("Bottom align", st.valign == VAlign::Bottom),
+            ("Align left", st.halign == HAlign::Left),
+            ("Centre", st.halign == HAlign::Center),
+            ("Align right", st.halign == HAlign::Right),
+            ("Wrap Text", st.wrap),
+        ];
+        let buttons = c.buttons.borrow();
+        for (name, active) in on {
+            for w in buttons.get(name).into_iter().flatten() {
+                if active {
+                    w.add_css_class("checked");
+                } else {
+                    w.remove_css_class("checked");
+                }
+            }
+        }
+        c.updating.set(true);
+        if let Some((dd, list)) = c.font.borrow().as_ref() {
+            select_text(dd, list, st.font.as_deref().unwrap_or(FONTS[0]));
+        }
+        if let Some((dd, list)) = c.size.borrow().as_ref() {
+            select_text(dd, list, &exam_core::plain_number(st.font_size()));
+        }
+        if let Some(dd) = c.format.borrow().as_ref() {
+            let name = numfmt::name_of(st.format_code());
+            let i = FORMATS.iter().position(|f| *f == name).unwrap_or(FORMATS.len() - 1);
+            dd.set_selected(i as u32);
+        }
+        c.updating.set(false);
     }
 
     pub fn toggle(&self) {

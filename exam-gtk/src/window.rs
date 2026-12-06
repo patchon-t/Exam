@@ -4,9 +4,9 @@ use crate::{
     backstage,
     desktop::{Profile, TitleBar},
     document::Document,
-    grid_view::GridView,
+    grid_view::{GridView, PasteMode},
     icons,
-    ribbon::Ribbon,
+    ribbon::{self, Ribbon},
     theme,
 };
 use exam_core::{format_number, Workbook};
@@ -157,6 +157,147 @@ impl StatusBar {
 }
 
 /// Build a window; with `file`, open that file in it.
+/// Home tab formatting commands. Returns false if `name` is not one.
+fn format_command(g: &GridView, name: &str, win: &glib::WeakRef<gtk::ApplicationWindow>) -> bool {
+    use exam_core::{numfmt, HAlign, Underline, VAlign};
+    // A colour: "Fill colour=RRGGBB", "=none", or "=more" for the colour chooser.
+    if let Some((which, value)) = name.split_once('=') {
+        let fill = which == "Fill colour";
+        if value == "more" {
+            let (g, win) = (g.clone(), win.clone());
+            glib::spawn_future_local(async move {
+                let dialog = gtk::ColorDialog::new();
+                dialog.set_with_alpha(false);
+                let parent = win.upgrade();
+                if let Ok(c) = dialog.choose_rgba_future(parent.as_ref(), None).await {
+                    let to8 = |v: f32| (v * 255.0).round() as u32;
+                    let rgb = to8(c.red()) << 16 | to8(c.green()) << 8 | to8(c.blue());
+                    g.format_cells(move |st, _, _| {
+                        if fill {
+                            st.fill = Some(rgb);
+                        } else {
+                            st.color = Some(rgb);
+                        }
+                    });
+                }
+            });
+            return true;
+        }
+        let rgb = u32::from_str_radix(value, 16).ok();
+        g.format_cells(move |st, _, _| {
+            if fill {
+                st.fill = rgb;
+            } else {
+                st.color = rgb;
+            }
+        });
+        return true;
+    }
+    if let Some(font) = name.strip_prefix("font:") {
+        let font = font.to_string();
+        g.format_cells(move |st, _, _| st.font = Some(font.clone()));
+        return true;
+    }
+    if let Some(size) = name.strip_prefix("size:") {
+        if let Ok(size) = size.parse::<f64>() {
+            let size = (size != exam_core::DEFAULT_FONT_SIZE).then_some(size);
+            g.format_cells(move |st, _, _| st.size = size);
+        }
+        return true;
+    }
+    if let Some(fmt) = name.strip_prefix("format:") {
+        if let Some((_, code)) = numfmt::NAMED.iter().find(|(n, _)| *n == fmt) {
+            let code = (*code != "General").then(|| code.to_string());
+            g.format_cells(move |st, _, _| st.format = code.clone());
+        }
+        return true;
+    }
+    if let Some((_, sym)) = ribbon::CURRENCIES.iter().find(|(n, _)| *n == name) {
+        let code = numfmt::currency(sym, true);
+        g.format_cells(move |st, _, _| st.format = Some(code.clone()));
+        return true;
+    }
+    if let Some((_, style)) = ribbon::cell_styles().into_iter().find(|(n, _)| *n == name) {
+        g.format_cells(move |st, _, _| {
+            // A cell style keeps the number format, as in Excel.
+            let format = st.format.take();
+            *st = style.clone();
+            st.format = format;
+        });
+        return true;
+    }
+    let size_step = |up: bool| {
+        let now = g.active_style().font_size();
+        let sizes: Vec<f64> = ribbon::SIZES.iter().filter_map(|s| s.parse().ok()).collect();
+        let next = if up {
+            sizes.iter().copied().find(|&s| s > now).unwrap_or(now + 12.0)
+        } else {
+            sizes.iter().rev().copied().find(|&s| s < now).unwrap_or(now.max(2.0) - 1.0)
+        };
+        let next = (next != exam_core::DEFAULT_FONT_SIZE).then_some(next);
+        g.format_cells(move |st, _, _| st.size = next);
+    };
+    let halign = |a: HAlign| {
+        let a = if g.active_style().halign == a { HAlign::General } else { a };
+        g.format_cells(move |st, _, _| st.halign = a);
+    };
+    match name {
+        "Bold (Ctrl+B)" => g.toggle_style(|s| s.bold, |s, on| s.bold = on),
+        "Italic (Ctrl+I)" => g.toggle_style(|s| s.italic, |s, on| s.italic = on),
+        "Underline (Ctrl+U)" => g.toggle_style(
+            |s| s.underline == Underline::Single,
+            |s, on| s.underline = if on { Underline::Single } else { Underline::None },
+        ),
+        "Double underline" => g.toggle_style(
+            |s| s.underline == Underline::Double,
+            |s, on| s.underline = if on { Underline::Double } else { Underline::None },
+        ),
+        "Strikethrough" => g.toggle_style(|s| s.strike, |s, on| s.strike = on),
+        "Increase font size" => size_step(true),
+        "Decrease font size" => size_step(false),
+        "Top align" => g.format_cells(|st, _, _| st.valign = VAlign::Top),
+        "Middle align" => g.format_cells(|st, _, _| st.valign = VAlign::Middle),
+        "Bottom align" => g.format_cells(|st, _, _| st.valign = VAlign::Bottom),
+        "Align left" => halign(HAlign::Left),
+        "Centre" => halign(HAlign::Center),
+        "Align right" => halign(HAlign::Right),
+        "Increase indent" => g.format_cells(|st, _, _| st.indent = st.indent.saturating_add(1).min(15)),
+        "Decrease indent" => g.format_cells(|st, _, _| st.indent = st.indent.saturating_sub(1)),
+        "Wrap Text" => g.toggle_style(|s| s.wrap, |s, on| s.wrap = on),
+        "Percent style" => g.format_cells(|st, _, _| st.format = Some("0%".into())),
+        "Thousands separator" => g.format_cells(|st, _, _| st.format = Some("#,##0.00".into())),
+        "More decimals" | "Fewer decimals" => {
+            let delta = if name == "More decimals" { 1 } else { -1 };
+            let value = match g.active_value() {
+                Some(exam_core::Value::Number(n)) => Some(n),
+                _ => None,
+            };
+            let code = numfmt::change_decimals(g.active_style().format_code(), delta, value);
+            let code = (code != "General").then_some(code);
+            g.format_cells(move |st, _, _| st.format = code.clone());
+        }
+        "Bottom Border"
+        | "Top Border"
+        | "Left Border"
+        | "Right Border"
+        | "No Border"
+        | "All Borders"
+        | "Outside Borders"
+        | "Thick Box Border"
+        | "Bottom Double Border"
+        | "Thick Bottom Border"
+        | "Top and Bottom Border" => g.set_borders(name),
+        "Format Painter" => g.start_format_painter(),
+        "Clear All" => g.clear_all(),
+        "Clear Formats" => g.format_cells(|st, _, _| *st = exam_core::Style::default()),
+        "Paste Values" => g.paste_special(PasteMode::Values),
+        "Paste Formulas" => g.paste_special(PasteMode::Formulas),
+        "Paste Formatting" => g.paste_special(PasteMode::Formatting),
+        _ => return false,
+    }
+    true
+}
+
 pub fn build(app: &gtk::Application, profile: Profile, open_file: Option<PathBuf>) -> gtk::ApplicationWindow {
     let window = gtk::ApplicationWindow::builder()
         .application(app)
@@ -287,7 +428,9 @@ pub fn build(app: &gtk::Application, profile: Profile, open_file: Option<PathBuf
             status.mode.clone(),
             content_now.clone(),
         );
+        let r = ribbon.clone();
         grid.connect_selection_changed(move |info| {
+            r.show_style(&info.style);
             nb.set_text(&info.name);
             fe.set_text(&info.content);
             *cn.borrow_mut() = info.content.clone();
@@ -311,7 +454,7 @@ pub fn build(app: &gtk::Application, profile: Profile, open_file: Option<PathBuf
         let (g, st) = (grid.clone(), status.clone());
         name_box.connect_activate(move |e| {
             if !g.go_to(&e.text()) {
-                st.message(&format!("“{}” is not a cell name. Try something like B5.", e.text()));
+                st.message(&format!("“{}” is not a cell or range. Try something like B5 or B2:D4.", e.text()));
             }
         });
         let g = grid.clone();
@@ -385,9 +528,13 @@ pub fn build(app: &gtk::Application, profile: Profile, open_file: Option<PathBuf
 
     // Actions.
     let command = gio::SimpleAction::new("command", Some(glib::VariantTy::STRING));
-    let (st, g) = (status.clone(), grid.clone());
+    let (st, g, win) = (status.clone(), grid.clone(), window.downgrade());
     command.connect_activate(move |_, p| {
         let name: String = p.and_then(|v| v.get()).unwrap_or_default();
+        if format_command(&g, &name, &win) {
+            g.focus();
+            return;
+        }
         // Ribbon commands that work already; the rest arrive in later steps.
         match name.as_str() {
             "Sum" | "AutoSum" => g.auto_function("SUM"),
