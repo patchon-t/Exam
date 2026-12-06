@@ -9,10 +9,13 @@ mod calc;
 pub mod edit;
 pub mod file;
 pub mod formula;
+pub mod numfmt;
 mod workbook;
 
 pub use file::{FileError, FileKind};
-pub use workbook::{Cell, Sheet, Value, Workbook};
+pub use workbook::{
+    Borders, Cell, HAlign, Line, LineKind, Sheet, Style, Underline, VAlign, Value, Workbook, DEFAULT_FONT_SIZE, DEFAULT_ROW_HEIGHT,
+};
 
 /// Column name for a 0-based column index: 0 → "A", 25 → "Z", 26 → "AA".
 pub fn column_name(index: usize) -> String {
@@ -67,7 +70,7 @@ pub fn parse_cell_name(text: &str) -> Option<(usize, usize)> {
 /// The digits of `value` rounded to `significant` digits, without separators
 /// or trailing zeros: (0.1 + 0.2, 15) → "0.3". Very large or tiny numbers use
 /// an exponent ("1e20").
-fn rounded_digits(value: f64, significant: i32) -> String {
+pub(crate) fn rounded_digits(value: f64, significant: i32) -> String {
     if value == 0.0 || !value.is_finite() {
         return if value.is_nan() {
             "NaN".into()

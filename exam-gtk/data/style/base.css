@@ -231,3 +231,8 @@ window.exam entry.cell-editor {
   box-shadow: inset 0 0 0 2px @exam_accent_ink;
 }
 window.exam entry.cell-editor > text { min-height: 0; }
+
+/* Home tab: buttons that show the active cell's formatting, colour palettes. */
+.ribbon button.checked { background-color: alpha(@exam_accent, 0.30); box-shadow: inset 0 0 0 1px alpha(@exam_accent_ink, 0.45); }
+.ribbon button.split-arrow { padding-left: 1px; padding-right: 1px; min-width: 0; }
+popover button.swatch { padding: 1px; min-width: 0; min-height: 0; border-radius: 2px; }
