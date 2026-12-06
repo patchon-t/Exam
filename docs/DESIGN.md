@@ -46,7 +46,7 @@ door-for-penguin/
 
 ## 2. Interface design: ribbon style
 
-The interface uses a **ribbon**: commands sit in tabs, and each tab is split into labelled groups with big and small buttons. This is the layout people know from modern office suites, not the menu-and-toolbar layout of LibreOffice. The icons, logo and colors are drawn just for Door for Penguin; no artwork is copied from other products.
+The interface uses a **ribbon**: commands sit in tabs, and each tab is split into labelled groups with big and small buttons. This is the layout people know from modern office suites, not the menu-and-toolbar layout of LibreOffice. Icons come from Microsoft's open-source **Fluent UI System Icons** (MIT licence, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). The penguin logo is our own.
 
 ### 2.1 Window layout
 
@@ -128,11 +128,30 @@ Clicking **File** covers the window with a full-page view: a blue side menu (Bac
 
 ### 2.6 Look and feel
 
-- Light theme: white ribbon "card" on a light gray background, blue accent `#1f5fae`, orange penguin-beak highlight `#f29a1d`
+**Colours**
+
+| Role | Light | Dark |
+|---|---|---|
+| **Primary** (File button, Share, active tab line, selected cell, File view menu) | `#3FDE71` | `#3FDE71` |
+| Text on primary | `#0B3B1B` (dark green; white text on this green is too hard to read) | `#0B3B1B` |
+| Primary text on white (selected headers, active sheet) | `#178A3F` (darker shade, easy to read) | `#5EE88A` |
+| Selection fill | `#3FDE71` at 18% opacity | `#3FDE71` at 15% |
+| Icons | `#424242` | `#D6D6D6` |
+| Window background | `#E9ECF1` / white ribbon card | `#141619` / `#2A2E34` |
+
+**Icons**
+
+- [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) by Microsoft, **Regular** style, MIT licence
+- Single colour, so they follow the light/dark theme. Fluent also has colour versions, but only for about a quarter of the icons we need, so we use Regular everywhere for a consistent look.
+- 20 px in small buttons, 28 px in big ribbon buttons
+- In the GTK app the SVGs are bundled as a GResource and renamed `*-symbolic.svg`, so GTK recolours them from the stylesheet
+- A few commands use plain characters instead of an icon: `fx`, `฿`, `000` (thousands) and `100%`
+
+**Other details**
+
+- Active tab has a green underline; the selected cell has a 2 px green border with a fill handle
+- Headers of the selected row and column turn light green
 - Dark theme follows the system setting automatically
-- Active tab has a blue underline; the selected cell has a 2 px blue border with a fill handle
-- Headers of the selected row and column turn blue
-- Our own colorful line icon set (24 × 24, SVG), stored in `penguin-gtk/data/icons/`
 - Works on Wayland and X11, with HiDPI scaling
 
 ---
