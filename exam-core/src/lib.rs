@@ -1,9 +1,11 @@
 //! Spreadsheet engine for Exam (Door for Penguin project).
 //!
 //! Holds the workbook (sheets and cells), reads and writes files (.xlsx is the
-//! default format), and turns cell positions into names. The formula engine
-//! arrives in a later step; formulas are kept as text with their last result.
+//! default format), reads typed input and keeps undo history (`edit`), and
+//! turns cell positions into names. The formula engine arrives in step 4;
+//! until then formulas are kept as text with their last result.
 
+pub mod edit;
 pub mod file;
 mod workbook;
 
@@ -60,29 +62,68 @@ pub fn parse_cell_name(text: &str) -> Option<(usize, usize)> {
     Some((col - 1, row - 1))
 }
 
-/// Show a number with thousands separators and at most two decimals:
-/// 13700.0 → "13,700", 1234.5 → "1,234.5".
+/// The digits of `value` rounded to `significant` digits, without separators
+/// or trailing zeros: (0.1 + 0.2, 15) → "0.3". Very large or tiny numbers use
+/// an exponent ("1e20").
+fn rounded_digits(value: f64, significant: i32) -> String {
+    if value == 0.0 || !value.is_finite() {
+        return if value.is_nan() {
+            "NaN".into()
+        } else if value == 0.0 {
+            "0".into()
+        } else {
+            value.to_string()
+        };
+    }
+    let mag = value.abs().log10().floor() as i32;
+    if !(-9..15).contains(&mag) {
+        return format!("{value:e}");
+    }
+    let decimals = (significant - 1 - mag).clamp(0, 20) as usize;
+    let s = format!("{value:.decimals$}");
+    let s = if s.contains('.') {
+        s.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        &s
+    };
+    if s == "-0" {
+        "0".into()
+    } else {
+        s.to_string()
+    }
+}
+
+/// A number as typed in the formula bar: up to 15 significant digits, as Excel
+/// keeps them. 0.1 + 0.2 → "0.3", 1234.5 → "1234.5".
+pub fn plain_number(value: f64) -> String {
+    rounded_digits(value, 15)
+}
+
+/// A number as shown in a cell: thousands separators and up to 10 significant
+/// digits. 13700.0 → "13,700", 1234.5 → "1,234.5", 1/3 → "0.3333333333".
 pub fn format_number(value: f64) -> String {
-    let rounded = (value * 100.0).round() / 100.0;
-    let negative = rounded < 0.0;
-    let abs = rounded.abs();
-    let whole = abs.trunc() as u64;
-    let frac = ((abs - abs.trunc()) * 100.0).round() as u64;
-    let digits = whole.to_string();
-    let mut out = String::new();
-    for (i, ch) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+    let digits = rounded_digits(value, 10);
+    if digits.contains('e') || digits.contains("inf") || digits == "NaN" {
+        return digits;
+    }
+    let (sign, rest) = match digits.strip_prefix('-') {
+        Some(r) => ("-", r),
+        None => ("", digits.as_str()),
+    };
+    let (whole, frac) = match rest.split_once('.') {
+        Some((w, f)) => (w, Some(f)),
+        None => (rest, None),
+    };
+    let mut out = String::from(sign);
+    for (i, ch) in whole.chars().enumerate() {
+        if i > 0 && (whole.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(ch);
     }
-    if frac > 0 {
-        let f = format!("{frac:02}");
+    if let Some(f) = frac {
         out.push('.');
-        out.push_str(f.trim_end_matches('0'));
-    }
-    if negative {
-        out.insert(0, '-');
+        out.push_str(f);
     }
     out
 }
@@ -128,5 +169,13 @@ mod tests {
         assert_eq!(format_number(999.0), "999");
         assert_eq!(format_number(-1000000.25), "-1,000,000.25");
         assert_eq!(format_number(0.0), "0");
+        assert_eq!(format_number(0.005), "0.005");
+        assert_eq!(format_number(1.0 / 3.0), "0.3333333333");
+        assert_eq!(format_number(0.1 + 0.2), "0.3");
+        assert_eq!(format_number(-0.0000001), "-0.0000001");
+        assert_eq!(format_number(1e20), "1e20");
+        assert_eq!(plain_number(0.1 + 0.2), "0.3");
+        assert_eq!(plain_number(13700.0), "13700");
+        assert_eq!(plain_number(-1.25), "-1.25");
     }
 }

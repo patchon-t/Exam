@@ -213,8 +213,8 @@ app always draws it (or has none on tiling compositors).
 
 1. ✅ Interface design and language
 2. ✅ GTK window with the ribbon and all parts in place, styled for each desktop (no logic)
-3. Cell grid: draw, scroll, select, type values
-4. Formula engine: parser, `+ - * /`, `SUM`, `AVERAGE`, `MIN`, `MAX`, `IF`, cell references
+3. ✅ Cell grid: draw, scroll, select, type values (editor in the cell and the formula bar, undo/redo, copy/paste as text, ask before losing changes)
+4. Formula engine ← *next*: parser, `+ - * /`, `SUM`, `AVERAGE`, `MIN`, `MAX`, `IF`, cell references
 5. ✅ Open and save, with Excel's `.xlsx` as the default format (also opens `.xlsm`, `.xlsb`, `.xls`, `.ods`); Exam can be the default app for `.xlsx` ← *done early*; CSV still to do
 6. Home tab buttons work (formatting)
 7. Keep more of an `.xlsx` (number formats, fonts, borders, column widths); export `.ods`

@@ -1,11 +1,16 @@
 //! The cell grid. Only the visible cells are drawn, so very large sheets stay
 //! fast. Column and row headers stay in place while the cells scroll.
 //!
-//! It shows one sheet of the open workbook and lets you select cells; typing
-//! and formulas come in steps 3 and 4.
+//! Type to fill a cell (Enter, Tab or an arrow key keeps it, Esc cancels),
+//! F2 or a double-click edits what is there, Delete clears, Ctrl+Z undoes.
+//! Formulas are kept but not calculated until step 4.
 
 use crate::theme;
-use exam_core::{column_name, range_name, Cell, Sheet, Value, Workbook};
+use exam_core::{
+    column_name,
+    edit::{self, Edit, History},
+    range_name, Cell, Sheet, Value, Workbook,
+};
 use gtk::{gdk, glib, pango, prelude::*};
 use std::{cell::RefCell, rc::Rc};
 
@@ -24,7 +29,20 @@ pub struct SelectionInfo {
     pub sum: f64,
 }
 
-type SelectionCallback = Box<dyn Fn(&SelectionInfo)>;
+/// How the cell editor was opened, as in Excel: by typing ("Enter" mode:
+/// arrow keys keep the text and move on) or with F2 or a double-click
+/// ("Edit" mode: arrow keys move inside the text).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Enter,
+    Edit,
+}
+
+struct Editing {
+    cell: (usize, usize),
+    mode: Mode,
+    original: String,
+}
 
 struct State {
     book: Rc<RefCell<Workbook>>,
@@ -32,16 +50,32 @@ struct State {
     anchor: (usize, usize),
     cursor: (usize, usize),
     zoom: f64,
-    on_select: Vec<SelectionCallback>,
+    history: History,
+    editing: Option<Editing>,
+}
+
+/// A list of listeners for one kind of event.
+type Listeners<T> = RefCell<Vec<Box<T>>>;
+
+/// Listeners, kept apart from `State` so they can call back into the grid.
+#[derive(Default)]
+struct Callbacks {
+    select: Listeners<dyn Fn(&SelectionInfo)>,
+    changed: Listeners<dyn Fn()>,
+    edit_text: Listeners<dyn Fn(&str)>,
+    message: Listeners<dyn Fn(&str)>,
+    show_sheet: Listeners<dyn Fn(usize)>,
 }
 
 #[derive(Clone)]
 pub struct GridView {
     pub widget: gtk::Grid,
     area: gtk::DrawingArea,
+    editor: gtk::Entry,
     hadj: gtk::Adjustment,
     vadj: gtk::Adjustment,
     state: Rc<RefCell<State>>,
+    callbacks: Rc<Callbacks>,
 }
 
 struct Colors {
@@ -87,6 +121,11 @@ fn colors(dark: bool) -> Colors {
     }
 }
 
+/// True if the cell holds something (not only formatting).
+fn filled(cell: &Cell) -> bool {
+    cell.formula.is_some() || cell.value != Value::Text(String::new())
+}
+
 impl GridView {
     pub fn new(book: Rc<RefCell<Workbook>>) -> GridView {
         let area = gtk::DrawingArea::new();
@@ -94,10 +133,21 @@ impl GridView {
         area.set_vexpand(true);
         area.set_focusable(true);
         area.add_css_class("cell-grid");
+        let editor = gtk::Entry::new();
+        editor.add_css_class("cell-editor");
+        editor.set_halign(gtk::Align::Start);
+        editor.set_valign(gtk::Align::Start);
+        editor.set_has_frame(false);
+        editor.set_visible(false);
+        let overlay = gtk::Overlay::new();
+        overlay.set_child(Some(&area));
+        overlay.add_overlay(&editor);
+        overlay.set_clip_overlay(&editor, true);
+
         let hadj = gtk::Adjustment::new(0.0, 0.0, COLS as f64 * COL_W, COL_W, COL_W * 5.0, 100.0);
         let vadj = gtk::Adjustment::new(0.0, 0.0, ROWS as f64 * ROW_H, ROW_H, ROW_H * 10.0, 100.0);
         let widget = gtk::Grid::new();
-        widget.attach(&area, 0, 0, 1, 1);
+        widget.attach(&overlay, 0, 0, 1, 1);
         widget.attach(&gtk::Scrollbar::new(gtk::Orientation::Vertical, Some(&vadj)), 1, 0, 1, 1);
         widget.attach(&gtk::Scrollbar::new(gtk::Orientation::Horizontal, Some(&hadj)), 0, 1, 1, 1);
 
@@ -107,14 +157,17 @@ impl GridView {
             anchor: (1, 4),
             cursor: (1, 4),
             zoom: 1.0,
-            on_select: Vec::new(),
+            history: History::default(),
+            editing: None,
         }));
         let gv = GridView {
             widget,
             area: area.clone(),
+            editor: editor.clone(),
             hadj: hadj.clone(),
             vadj: vadj.clone(),
             state,
+            callbacks: Rc::new(Callbacks::default()),
         };
 
         let me = gv.clone();
@@ -122,8 +175,11 @@ impl GridView {
         let me = gv.clone();
         area.connect_resize(move |_, w, h| me.update_pages(w as f64, h as f64));
         for adj in [&hadj, &vadj] {
-            let a = area.clone();
-            adj.connect_value_changed(move |_| a.queue_draw());
+            let me = gv.clone();
+            adj.connect_value_changed(move |_| {
+                me.area.queue_draw();
+                me.place_editor();
+            });
         }
 
         // Mouse wheel and touchpad scrolling.
@@ -141,10 +197,11 @@ impl GridView {
         });
         area.add_controller(scroll);
 
-        // Click and drag to select.
+        // Click and drag to select; double-click to edit.
         let drag = gtk::GestureDrag::new();
         let me = gv.clone();
         drag.connect_drag_begin(move |_, x, y| {
+            me.commit_edit();
             me.area.grab_focus();
             if let Some(cell) = me.hit(x, y) {
                 me.select(cell, cell);
@@ -160,39 +217,70 @@ impl GridView {
             }
         });
         area.add_controller(drag);
-
-        // Arrow keys, Tab and Enter move the active cell.
-        let keys = gtk::EventControllerKey::new();
+        let click = gtk::GestureClick::new();
         let me = gv.clone();
-        keys.connect_key_pressed(move |_, key, _, mods| {
-            let shift = mods.contains(gdk::ModifierType::SHIFT_MASK);
-            // Shift+arrow moves the far end of the range; other keys move the active cell.
-            let (c, r) = if shift {
-                me.state.borrow().cursor
-            } else {
-                me.state.borrow().anchor
-            };
-            let next = match key {
-                gdk::Key::Left => (c.saturating_sub(1), r),
-                gdk::Key::Right => ((c + 1).min(COLS - 1), r),
-                gdk::Key::Up => (c, r.saturating_sub(1)),
-                gdk::Key::Down => (c, (r + 1).min(ROWS - 1)),
-                gdk::Key::Tab => ((c + 1).min(COLS - 1), r),
-                gdk::Key::ISO_Left_Tab => (c.saturating_sub(1), r),
-                gdk::Key::Return | gdk::Key::KP_Enter => (c, if shift { r.saturating_sub(1) } else { (r + 1).min(ROWS - 1) }),
-                _ => return glib::Propagation::Proceed,
-            };
-            let arrows = matches!(key, gdk::Key::Left | gdk::Key::Right | gdk::Key::Up | gdk::Key::Down);
-            if shift && arrows {
-                let anchor = me.state.borrow().anchor;
-                me.select(anchor, next);
-            } else {
-                me.select(next, next);
+        click.connect_pressed(move |_, n, x, y| {
+            if n == 2 && me.hit(x, y).is_some() {
+                me.begin_edit(None, Mode::Edit);
             }
-            me.scroll_to(next);
-            glib::Propagation::Stop
         });
+        area.add_controller(click);
+
+        // Typed text goes through an input method, so Thai and other
+        // keyboards and IBus/Fcitx input work. Typing starts the editor.
+        let im = gtk::IMMulticontext::new();
+        im.set_client_widget(Some(&area));
+        let me = gv.clone();
+        im.connect_commit(move |_, text| {
+            if !text.chars().any(char::is_control) {
+                me.begin_edit(Some(text), Mode::Enter);
+            }
+        });
+        let focus = gtk::EventControllerFocus::new();
+        let i = im.clone();
+        focus.connect_enter(move |_| i.focus_in());
+        let i = im.clone();
+        focus.connect_leave(move |_| i.focus_out());
+        area.add_controller(focus);
+
+        let keys = gtk::EventControllerKey::new();
+        keys.set_im_context(Some(&im));
+        let me = gv.clone();
+        keys.connect_key_pressed(move |_, key, _, mods| me.grid_key(key, mods));
         area.add_controller(keys);
+
+        // The cell editor.
+        let ekeys = gtk::EventControllerKey::new();
+        ekeys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let me = gv.clone();
+        ekeys.connect_key_pressed(move |_, key, _, mods| me.editor_key(key, mods));
+        editor.add_controller(ekeys);
+        let me = gv.clone();
+        editor.connect_changed(move |e| {
+            if me.state.borrow().editing.is_some() {
+                me.fit_editor();
+                for f in me.callbacks.edit_text.borrow().iter() {
+                    f(&e.text());
+                }
+            }
+        });
+        let efocus = gtk::EventControllerFocus::new();
+        let me = gv.clone();
+        efocus.connect_leave(move |_| {
+            // Clicking somewhere else keeps what was typed, as in Excel.
+            if me.state.borrow().editing.is_some() {
+                glib::idle_add_local_once(glib::clone!(
+                    #[strong]
+                    me,
+                    move || {
+                        if !me.editor.has_focus() {
+                            me.finish_edit(false);
+                        }
+                    }
+                ));
+            }
+        });
+        editor.add_controller(efocus);
 
         let a = area.clone();
         theme::on_change(move |_| a.queue_draw());
@@ -201,7 +289,51 @@ impl GridView {
 
     pub fn connect_selection_changed(&self, f: impl Fn(&SelectionInfo) + 'static) {
         f(&self.info());
-        self.state.borrow_mut().on_select.push(Box::new(f));
+        self.callbacks.select.borrow_mut().push(Box::new(f));
+    }
+
+    /// Called after every change to the cells (typing, Delete, paste, undo).
+    pub fn connect_changed(&self, f: impl Fn() + 'static) {
+        self.callbacks.changed.borrow_mut().push(Box::new(f));
+    }
+
+    /// Called while typing in a cell, with the text so far (for the formula bar).
+    pub fn connect_edit_text(&self, f: impl Fn(&str) + 'static) {
+        self.callbacks.edit_text.borrow_mut().push(Box::new(f));
+    }
+
+    /// Short messages for the status bar.
+    pub fn connect_message(&self, f: impl Fn(&str) + 'static) {
+        self.callbacks.message.borrow_mut().push(Box::new(f));
+    }
+
+    /// Asked to show another sheet (undo of a change on that sheet).
+    pub fn connect_show_sheet(&self, f: impl Fn(usize) + 'static) {
+        self.callbacks.show_sheet.borrow_mut().push(Box::new(f));
+    }
+
+    fn message(&self, text: &str) {
+        for f in self.callbacks.message.borrow().iter() {
+            f(text);
+        }
+    }
+
+    fn emit_changed(&self) {
+        for f in self.callbacks.changed.borrow().iter() {
+            f();
+        }
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.state.borrow().history.can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.state.borrow().history.can_redo()
+    }
+
+    pub fn is_editing(&self) -> bool {
+        self.state.borrow().editing.is_some()
     }
 
     pub fn set_zoom(&self, zoom: f64) {
@@ -216,12 +348,14 @@ impl GridView {
         self.hadj.set_value(hf * zoom);
         self.vadj.set_value(vf * zoom);
         self.area.queue_draw();
+        self.place_editor();
     }
 
     /// Select a cell by name, as typed in the name box. Returns false if the name is not a cell.
     pub fn go_to(&self, name: &str) -> bool {
         match exam_core::parse_cell_name(name) {
             Some((c, r)) if c < COLS && r < ROWS => {
+                self.commit_edit();
                 self.select((c, r), (c, r));
                 self.scroll_to((c, r));
                 self.area.grab_focus();
@@ -232,7 +366,11 @@ impl GridView {
     }
 
     pub fn focus(&self) {
-        self.area.grab_focus();
+        if self.is_editing() {
+            self.editor.grab_focus();
+        } else {
+            self.area.grab_focus();
+        }
     }
 
     fn update_pages(&self, w: f64, h: f64) {
@@ -280,11 +418,21 @@ impl GridView {
             s.cursor = end;
         }
         self.area.queue_draw();
+        self.emit_selection();
+    }
+
+    fn emit_selection(&self) {
         let info = self.info();
-        let s = self.state.borrow();
-        for f in &s.on_select {
+        for f in self.callbacks.select.borrow().iter() {
             f(&info);
         }
+    }
+
+    /// (first column, first row, last column, last row) of the selection.
+    fn selection(&self) -> (usize, usize, usize, usize) {
+        let s = self.state.borrow();
+        let (a, b) = (s.anchor, s.cursor);
+        (a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1))
     }
 
     fn info(&self) -> SelectionInfo {
@@ -302,7 +450,7 @@ impl GridView {
                 }
             }
             if let Some(cell) = sheet.get(a.1 as u32, a.0 as u32) {
-                content = cell.formula.clone().unwrap_or_else(|| cell.value.raw());
+                content = edit::input_text(cell);
             }
         }
         SelectionInfo {
@@ -315,15 +463,487 @@ impl GridView {
 
     /// Show another sheet of the workbook.
     pub fn show_sheet(&self, index: usize) {
+        self.commit_edit();
         self.state.borrow_mut().sheet = index;
         self.select((0, 0), (0, 0));
         self.hadj.set_value(0.0);
         self.vadj.set_value(0.0);
     }
 
-    /// Call after the workbook was replaced (New, Open): back to the first sheet, cell A1.
+    /// Call after the workbook was replaced (New, Open): back to the first
+    /// sheet, cell A1, and nothing to undo.
     pub fn reload(&self) {
+        {
+            let mut s = self.state.borrow_mut();
+            s.editing = None;
+            s.history.clear();
+        }
+        self.editor.set_visible(false);
         self.show_sheet(0);
+    }
+
+    // ----- Keyboard -------------------------------------------------------
+
+    fn grid_key(&self, key: gdk::Key, mods: gdk::ModifierType) -> glib::Propagation {
+        let shift = mods.contains(gdk::ModifierType::SHIFT_MASK);
+        let ctrl = mods.contains(gdk::ModifierType::CONTROL_MASK);
+        let alt = mods.contains(gdk::ModifierType::ALT_MASK);
+        if alt {
+            return glib::Propagation::Proceed;
+        }
+        if ctrl {
+            let lower = key.to_lower();
+            match lower {
+                gdk::Key::z if shift => self.redo(),
+                gdk::Key::z => self.undo(),
+                gdk::Key::y => self.redo(),
+                gdk::Key::c => self.copy(false),
+                gdk::Key::x => self.copy(true),
+                gdk::Key::v => self.paste(),
+                gdk::Key::a => self.select((0, 0), (COLS - 1, ROWS - 1)),
+                gdk::Key::Home => self.move_to((0, 0), shift),
+                gdk::Key::End => {
+                    let end = self.used_end();
+                    self.move_to(end, shift);
+                }
+                gdk::Key::Left | gdk::Key::Right | gdk::Key::Up | gdk::Key::Down => {
+                    let from = self.moving_end(shift);
+                    let to = self.edge(from, key);
+                    self.move_to(to, shift);
+                }
+                _ => return glib::Propagation::Proceed,
+            }
+            return glib::Propagation::Stop;
+        }
+        match key {
+            gdk::Key::F2 => self.begin_edit(None, Mode::Edit),
+            gdk::Key::Delete | gdk::Key::KP_Delete => self.clear_selection(),
+            gdk::Key::BackSpace => self.begin_edit(Some(""), Mode::Enter),
+            gdk::Key::Home => {
+                let (_, r) = self.moving_end(shift);
+                self.move_to((0, r), shift);
+            }
+            gdk::Key::Page_Up | gdk::Key::Page_Down => {
+                let (_, rh) = self.sizes();
+                let rows = ((self.vadj.page_size() / rh) as usize).max(1);
+                let (c, r) = self.moving_end(shift);
+                let r = if key == gdk::Key::Page_Up {
+                    r.saturating_sub(rows)
+                } else {
+                    (r + rows).min(ROWS - 1)
+                };
+                self.vadj
+                    .set_value(self.vadj.value() + if key == gdk::Key::Page_Up { -1.0 } else { 1.0 } * rows as f64 * rh);
+                self.move_to((c, r), shift);
+            }
+            gdk::Key::Left | gdk::Key::Right | gdk::Key::Up | gdk::Key::Down => {
+                let (c, r) = self.moving_end(shift);
+                self.move_to(step((c, r), key), shift);
+            }
+            gdk::Key::Tab | gdk::Key::ISO_Left_Tab | gdk::Key::Return | gdk::Key::KP_Enter => self.advance(key, shift),
+            _ => return glib::Propagation::Proceed,
+        }
+        glib::Propagation::Stop
+    }
+
+    /// Shift+key moves the far end of the range; other keys move the active cell.
+    fn moving_end(&self, shift: bool) -> (usize, usize) {
+        let s = self.state.borrow();
+        if shift {
+            s.cursor
+        } else {
+            s.anchor
+        }
+    }
+
+    fn move_to(&self, to: (usize, usize), extend: bool) {
+        if extend {
+            let anchor = self.state.borrow().anchor;
+            self.select(anchor, to);
+        } else {
+            self.select(to, to);
+        }
+        self.scroll_to(to);
+    }
+
+    /// Enter/Tab after a cell: down/right (Shift: up/left).
+    fn advance(&self, key: gdk::Key, shift: bool) {
+        let (c, r) = self.state.borrow().anchor;
+        let next = match key {
+            gdk::Key::Tab => ((c + 1).min(COLS - 1), r),
+            gdk::Key::ISO_Left_Tab => (c.saturating_sub(1), r),
+            _ if shift => (c, r.saturating_sub(1)),
+            _ => (c, (r + 1).min(ROWS - 1)),
+        };
+        self.move_to(next, false);
+    }
+
+    /// Ctrl+arrow: to the edge of the block of filled cells, or to the next filled cell.
+    fn edge(&self, (c, r): (usize, usize), key: gdk::Key) -> (usize, usize) {
+        let s = self.state.borrow();
+        let book = s.book.borrow();
+        let Some(sheet) = book.sheets.get(s.sheet) else { return (c, r) };
+        let vertical = matches!(key, gdk::Key::Up | gdk::Key::Down);
+        let forward = matches!(key, gdk::Key::Down | gdk::Key::Right);
+        // Positions of filled cells along this row or column.
+        let line: std::collections::BTreeSet<usize> = sheet
+            .cells
+            .iter()
+            .filter(|(_, cell)| filled(cell))
+            .filter_map(|(&(rr, cc), _)| {
+                if vertical {
+                    (cc as usize == c).then_some(rr as usize)
+                } else {
+                    (rr as usize == r).then_some(cc as usize)
+                }
+            })
+            .collect();
+        let (pos, last) = if vertical { (r, ROWS - 1) } else { (c, COLS - 1) };
+        let next = |p: usize| if forward { (p < last).then(|| p + 1) } else { p.checked_sub(1) };
+        let to = match next(pos) {
+            None => pos,
+            Some(n) if line.contains(&pos) && line.contains(&n) => {
+                // Inside a block: go to its last cell.
+                let mut p = n;
+                while let Some(q) = next(p).filter(|q| line.contains(q)) {
+                    p = q;
+                }
+                p
+            }
+            Some(_) => {
+                // Jump to the next filled cell, or to the edge of the sheet.
+                let found = if forward {
+                    line.range(pos + 1..).next().copied()
+                } else {
+                    line.range(..pos).next_back().copied()
+                };
+                found.unwrap_or(if forward { last } else { 0 })
+            }
+        };
+        if vertical {
+            (c, to)
+        } else {
+            (to, r)
+        }
+    }
+
+    /// The last row and column with something in them (Ctrl+End).
+    fn used_end(&self) -> (usize, usize) {
+        let s = self.state.borrow();
+        let book = s.book.borrow();
+        let mut end = (0, 0);
+        if let Some(sheet) = book.sheets.get(s.sheet) {
+            for (&(r, c), cell) in &sheet.cells {
+                if filled(cell) {
+                    end = (end.0.max(c as usize), end.1.max(r as usize));
+                }
+            }
+        }
+        end
+    }
+
+    // ----- Editing --------------------------------------------------------
+
+    /// Open the cell editor on the active cell. With `initial`, typing replaces
+    /// what is there; without, the cell's content is edited.
+    pub fn begin_edit(&self, initial: Option<&str>, mode: Mode) {
+        if self.is_editing() {
+            return;
+        }
+        let (cell, original) = {
+            let s = self.state.borrow();
+            let book = s.book.borrow();
+            let text = book
+                .sheets
+                .get(s.sheet)
+                .and_then(|sh| sh.get(s.anchor.1 as u32, s.anchor.0 as u32))
+                .map(edit::input_text)
+                .unwrap_or_default();
+            (s.anchor, text)
+        };
+        // Editing one cell of a range: the range goes, as in Excel.
+        self.select(cell, cell);
+        self.scroll_to(cell);
+        let text = initial.map(str::to_string).unwrap_or_else(|| original.clone());
+        self.state.borrow_mut().editing = Some(Editing { cell, mode, original });
+        self.editor.set_text(&text);
+        self.place_editor();
+        self.editor.set_visible(true);
+        self.editor.grab_focus();
+        self.editor.set_position(-1);
+        self.editor.select_region(-1, -1);
+        for f in self.callbacks.edit_text.borrow().iter() {
+            f(&text);
+        }
+        self.area.queue_draw();
+    }
+
+    fn editor_key(&self, key: gdk::Key, mods: gdk::ModifierType) -> glib::Propagation {
+        let Some(mode) = self.state.borrow().editing.as_ref().map(|e| e.mode) else {
+            return glib::Propagation::Proceed;
+        };
+        let shift = mods.contains(gdk::ModifierType::SHIFT_MASK);
+        let ctrl = mods.contains(gdk::ModifierType::CONTROL_MASK);
+        match key {
+            gdk::Key::Escape => self.cancel_edit(),
+            gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::Tab | gdk::Key::ISO_Left_Tab => {
+                self.finish_edit(true);
+                self.advance(key, shift);
+            }
+            gdk::Key::F2 => {
+                // Switch between Enter and Edit mode, as in Excel.
+                if let Some(e) = self.state.borrow_mut().editing.as_mut() {
+                    e.mode = if e.mode == Mode::Enter { Mode::Edit } else { Mode::Enter };
+                }
+            }
+            gdk::Key::Left | gdk::Key::Right | gdk::Key::Up | gdk::Key::Down if mode == Mode::Enter && !ctrl => {
+                self.finish_edit(true);
+                let (c, r) = self.state.borrow().anchor;
+                self.move_to(step((c, r), key), false);
+            }
+            _ => return glib::Propagation::Proceed,
+        }
+        glib::Propagation::Stop
+    }
+
+    /// Keep what was typed. Returns false if nothing was being edited.
+    pub fn commit_edit(&self) -> bool {
+        self.finish_edit(true)
+    }
+
+    fn finish_edit(&self, refocus: bool) -> bool {
+        let Some(editing) = self.state.borrow_mut().editing.take() else {
+            return false;
+        };
+        let text = self.editor.text().to_string();
+        self.editor.set_visible(false);
+        if refocus {
+            self.area.grab_focus();
+        }
+        if text != editing.original {
+            self.write_input(editing.cell, &text);
+        } else {
+            self.emit_selection();
+        }
+        self.area.queue_draw();
+        true
+    }
+
+    pub fn cancel_edit(&self) {
+        if self.state.borrow_mut().editing.take().is_some() {
+            self.editor.set_visible(false);
+            self.area.grab_focus();
+            self.emit_selection();
+            self.area.queue_draw();
+        }
+    }
+
+    /// Put `text` into the active cell (from the formula bar).
+    pub fn set_active_input(&self, text: &str) {
+        self.cancel_edit();
+        let cell = self.state.borrow().anchor;
+        self.write_input(cell, text);
+    }
+
+    fn write_input(&self, (c, r): (usize, usize), text: &str) {
+        let edit = {
+            let s = self.state.borrow();
+            let mut book = s.book.borrow_mut();
+            let old = book.sheets.get(s.sheet).and_then(|sh| sh.get(r as u32, c as u32).cloned());
+            let new = edit::cell_from_input(old.as_ref(), text);
+            book.set_cells(s.sheet, vec![(r as u32, c as u32, new)])
+        };
+        if matches!(edit::parse_input(text), edit::Input::Formula(_)) {
+            self.message("Formulas are kept and saved, and calculated from step 4. Excel calculates them when it opens the file.");
+        }
+        self.push(edit);
+    }
+
+    fn push(&self, edit: Option<Edit>) {
+        if let Some(e) = edit {
+            self.state.borrow_mut().history.push(e);
+            self.area.queue_draw();
+            self.emit_selection();
+            self.emit_changed();
+        } else {
+            self.emit_selection();
+        }
+    }
+
+    /// Delete: clear the selected cells (formatting stays).
+    pub fn clear_selection(&self) {
+        let (c1, r1, c2, r2) = self.selection();
+        let edit = {
+            let s = self.state.borrow();
+            let mut book = s.book.borrow_mut();
+            let Some(sheet) = book.sheets.get(s.sheet) else { return };
+            let cells: Vec<_> = cells_in(sheet, r1, r2, c1, c2)
+                .map(|((c, r), cell)| (r as u32, c as u32, edit::cleared(Some(cell))))
+                .collect();
+            book.set_cells(s.sheet, cells)
+        };
+        self.push(edit);
+    }
+
+    pub fn undo(&self) {
+        if self.is_editing() {
+            self.cancel_edit();
+            return;
+        }
+        self.step_history(true);
+    }
+
+    pub fn redo(&self) {
+        self.commit_edit();
+        self.step_history(false);
+    }
+
+    fn step_history(&self, undo: bool) {
+        let done = {
+            let mut s = self.state.borrow_mut();
+            let s = &mut *s;
+            let mut book = s.book.borrow_mut();
+            let e = if undo {
+                s.history.undo(&mut book)
+            } else {
+                s.history.redo(&mut book)
+            };
+            e.map(|e| (e.sheet, e.bounds()))
+        };
+        let Some((sheet, bounds)) = done else {
+            self.message(if undo { "Nothing to undo." } else { "Nothing to redo." });
+            return;
+        };
+        if sheet != self.state.borrow().sheet {
+            for f in self.callbacks.show_sheet.borrow().iter() {
+                f(sheet);
+            }
+        }
+        if let Some((c1, r1, c2, r2)) = bounds {
+            let (a, b) = ((c1 as usize, r1 as usize), (c2 as usize, r2 as usize));
+            self.select(a, b);
+            self.scroll_to(a);
+        }
+        self.area.queue_draw();
+        self.emit_changed();
+    }
+
+    // ----- Clipboard ------------------------------------------------------
+
+    /// Ctrl+C / Ctrl+X: copy the selection as tab-separated text, which other
+    /// spreadsheets and text editors understand. Cut clears the cells right away.
+    pub fn copy(&self, cut: bool) {
+        let (c1, r1, c2, r2) = self.selection();
+        let end = self.used_end();
+        // Copying a whole sheet copies only the part that has something in it.
+        let (c2, r2) = (c2.min(end.0.max(c1)), r2.min(end.1.max(r1)));
+        let text = {
+            let s = self.state.borrow();
+            let book = s.book.borrow();
+            match book.sheets.get(s.sheet) {
+                Some(sheet) => edit::to_tsv(sheet, c1 as u32, r1 as u32, c2 as u32, r2 as u32),
+                None => return,
+            }
+        };
+        self.area.clipboard().set_text(&text);
+        let n = (c2 - c1 + 1) * (r2 - r1 + 1);
+        if cut {
+            self.clear_selection();
+            self.message(&format!("Cut {n} cell(s). Paste with Ctrl+V."));
+        } else {
+            self.message(&format!("Copied {n} cell(s)."));
+        }
+    }
+
+    /// Ctrl+V: paste text, filling cells from the top-left of the selection.
+    pub fn paste(&self) {
+        let clipboard = self.area.clipboard();
+        let me = self.clone();
+        glib::spawn_future_local(async move {
+            let text = match clipboard.read_text_future().await {
+                Ok(Some(t)) => t.to_string(),
+                _ => {
+                    me.message("There is no text to paste.");
+                    return;
+                }
+            };
+            let rows = edit::from_tsv(&text);
+            if rows.is_empty() {
+                return;
+            }
+            let (c1, r1, _, _) = me.selection();
+            let edit = {
+                let s = me.state.borrow();
+                let mut book = s.book.borrow_mut();
+                let Some(sheet) = book.sheets.get(s.sheet) else { return };
+                let mut cells = Vec::new();
+                for (dr, row) in rows.iter().enumerate() {
+                    for (dc, text) in row.iter().enumerate() {
+                        let (c, r) = (c1 + dc, r1 + dr);
+                        if c >= COLS || r >= ROWS {
+                            continue;
+                        }
+                        let old = sheet.get(r as u32, c as u32);
+                        cells.push((r as u32, c as u32, edit::cell_from_input(old, text)));
+                    }
+                }
+                book.set_cells(s.sheet, cells)
+            };
+            let w = rows.iter().map(Vec::len).max().unwrap_or(1);
+            let end = ((c1 + w - 1).min(COLS - 1), (r1 + rows.len() - 1).min(ROWS - 1));
+            me.push(edit);
+            me.select((c1, r1), end);
+        });
+    }
+
+    // ----- Editor placement -----------------------------------------------
+
+    fn place_editor(&self) {
+        let Some(((c, r), bold)) = ({
+            let s = self.state.borrow();
+            s.editing.as_ref().map(|e| {
+                let book = s.book.borrow();
+                let bold = book
+                    .sheets
+                    .get(s.sheet)
+                    .and_then(|sh| sh.get(e.cell.1 as u32, e.cell.0 as u32))
+                    .is_some_and(|c| c.bold);
+                (e.cell, bold)
+            })
+        }) else {
+            return;
+        };
+        let (cw, rh) = self.sizes();
+        let x = HEAD_W + c as f64 * cw - self.hadj.value();
+        let y = HEAD_H + r as f64 * rh - self.vadj.value();
+        let attrs = pango::AttrList::new();
+        let z = self.state.borrow().zoom;
+        attrs.insert(pango::AttrSize::new_size_absolute((13.0 * z * pango::SCALE as f64) as i32));
+        if bold {
+            attrs.insert(pango::AttrInt::new_weight(pango::Weight::Bold));
+        }
+        self.editor.set_attributes(&attrs);
+        // Hide it while its cell is scrolled out of view.
+        let visible = x + cw > HEAD_W && y + rh > HEAD_H;
+        self.editor.set_opacity(if visible { 1.0 } else { 0.0 });
+        self.editor.set_margin_start(x.max(0.0) as i32);
+        self.editor.set_margin_top(y.max(0.0) as i32);
+        self.fit_editor();
+    }
+
+    /// Grow the editor with its text, up to the right edge of the grid.
+    fn fit_editor(&self) {
+        let Some(c) = self.state.borrow().editing.as_ref().map(|e| e.cell.0) else {
+            return;
+        };
+        let (cw, rh) = self.sizes();
+        let x = HEAD_W + c as f64 * cw - self.hadj.value();
+        let layout = self.editor.create_pango_layout(Some(&self.editor.text()));
+        layout.set_attributes(self.editor.attributes().as_ref());
+        let text_w = layout.pixel_size().0 as f64 + 16.0;
+        let max_w = (self.area.width() as f64 - x).max(cw);
+        let w = text_w.max(cw + 1.0).min(max_w);
+        self.editor.set_size_request(w as i32, rh as i32 + 1);
     }
 
     fn draw(&self, area: &gtk::DrawingArea, cr: &gtk::cairo::Context, w: f64, h: f64) {
@@ -399,15 +1019,33 @@ impl GridView {
         let mut fd_bold = fd.clone();
         fd_bold.set_weight(pango::Weight::Bold);
         let pad = 6.0 * s.zoom;
+        let mut fd_formula = fd.clone();
+        fd_formula.set_style(pango::Style::Italic);
+        let editing = s.editing.as_ref().map(|e| e.cell);
         for (i, ((c, r), cell)) in visible.iter().enumerate() {
-            let text = cell.value.display();
+            if editing == Some((*c, *r)) {
+                continue;
+            }
+            // A typed formula is not calculated until step 4: show it in grey.
+            let pending = cell.formula.is_some() && cell.value == Value::Text(String::new());
+            let text = if pending {
+                cell.formula.clone().unwrap_or_default()
+            } else {
+                cell.value.display()
+            };
             if text.is_empty() {
                 continue;
             }
             let right = matches!(cell.value, Value::Number(_));
             let center = matches!(cell.value, Value::Bool(_) | Value::Error(_));
             let layout = area.create_pango_layout(Some(&text));
-            layout.set_font_description(Some(if cell.bold { &fd_bold } else { &fd }));
+            layout.set_font_description(Some(if pending {
+                &fd_formula
+            } else if cell.bold {
+                &fd_bold
+            } else {
+                &fd
+            }));
             let (tw, th) = layout.pixel_size();
             let x = if right {
                 x_of(*c) + cw - pad - tw as f64
@@ -427,7 +1065,7 @@ impl GridView {
             let spill = if right || center { cw } else { (next_x - x_of(*c)).max(cw) };
             cr.rectangle(x_of(*c), y_of(*r), spill, rh);
             cr.clip();
-            set(col.text);
+            set(if pending { col.muted } else { col.text });
             cr.move_to(x, y);
             pangocairo::functions::show_layout(cr, &layout);
             cr.restore().ok();
@@ -498,6 +1136,16 @@ impl GridView {
         cr.move_to(HEAD_W - 0.5, 0.0);
         cr.line_to(HEAD_W - 0.5, h);
         let _ = cr.stroke();
+    }
+}
+
+/// The cell one step in the arrow's direction.
+fn step((c, r): (usize, usize), key: gdk::Key) -> (usize, usize) {
+    match key {
+        gdk::Key::Left => (c.saturating_sub(1), r),
+        gdk::Key::Right => ((c + 1).min(COLS - 1), r),
+        gdk::Key::Up => (c, r.saturating_sub(1)),
+        _ => (c, (r + 1).min(ROWS - 1)),
     }
 }
 

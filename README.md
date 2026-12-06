@@ -6,7 +6,7 @@ A spreadsheet app for Linux, with an Office-style ribbon. Exam is part of the **
 - **Look:** primary colour `#3FDE71`, Microsoft's open-source [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT), some painted with Excel-style colour
 - **Desktops:** its own style for GNOME, KDE Plasma, Xfce, Cinnamon, MATE, Budgie, elementary OS, COSMIC, LXQt, LXDE, Deepin, Hyprland, Sway, i3, niri and other tiling window managers
 - **Files:** Excel's **.xlsx is the default format**. Exam opens `.xlsx`, `.xlsm`, `.xlsb`, `.xls` and `.ods`, and always saves `.xlsx`
-- **Status:** the window is done and files open and save. Typing in cells and formulas come next
+- **Status:** you can type into cells, and open and save files. Formulas are kept but not calculated yet (that is step 4)
 
 ![Exam on GNOME](docs/screenshots/gnome-light.png)
 
@@ -54,6 +54,23 @@ chmod +x Exam-0.0.1-beta-x86_64.AppImage
 ```
 
 It needs glibc 2.39 or newer (Ubuntu 24.04, Fedora 40, Debian 13, Arch and newer). To build it yourself: `tools/build-appimage.sh`.
+
+## Typing in cells
+
+| | |
+|---|---|
+| Fill a cell | Just type, then Enter (down), Tab (right) or an arrow key. Esc cancels |
+| Change a cell | F2, a double-click, or the formula bar |
+| Numbers | `1200`, `1,200.50`, `-3`, `(100)` (negative), `50%` (0.5), `1e6` |
+| TRUE / FALSE | `true`, `false` in any case |
+| Text that looks like a number | Start with an apostrophe: `'007` |
+| Formulas | Start with `=`. They are kept and saved, but calculated only from step 4 (shown in grey until then). Excel calculates them when it opens the file |
+| Clear | Delete (bold and fill colour stay) |
+| Undo / Redo | Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) |
+| Copy / Cut / Paste | Ctrl+C / Ctrl+X / Ctrl+V, as tab-separated text, so you can paste to and from other spreadsheets and text editors. Cut clears the cells right away |
+| Move faster | Ctrl+arrow (edge of the data), Home, Ctrl+Home, Ctrl+End, Page Up/Down, Ctrl+A (select all) |
+
+Thai and other languages work, including input methods (IBus, Fcitx). Closing a window, New and Open ask before throwing away changes you have not saved.
 
 ## Install, and open .xlsx files with Exam
 
