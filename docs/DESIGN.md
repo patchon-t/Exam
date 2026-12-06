@@ -1,4 +1,6 @@
-# Door for Penguin — Spreadsheet for Linux
+# Exam — Spreadsheet for Linux
+
+*Part of the Door for Penguin project.*
 
 **Step 1: interface design and choice of language**
 
@@ -27,16 +29,16 @@ Open the mockup at [`docs/mockup.html`](mockup.html) in any browser to see the p
    - `rust_xlsxwriter`: writes `.xlsx`
    - `csv`: CSV import and export
    - `serde`: the app's own file format and settings
-5. **Split into two crates.** The engine (`penguin-core`) knows nothing about the UI, so it can be tested alone and reused later (for example by a command-line tool).
+5. **Split into two crates.** The engine (`exam-core`) knows nothing about the UI, so it can be tested alone and reused later (for example by a command-line tool).
 
 ### Project layout
 
 ```
-door-for-penguin/
+exam/
 ├── Cargo.toml                 # workspace
-├── penguin-core/              # engine: cells, formula parser, evaluator (no UI code)
+├── exam-core/              # engine: cells, formula parser, evaluator (no UI code)
 │   └── src/lib.rs
-├── penguin-gtk/               # GTK 4 user interface (binary: door-for-penguin)
+├── exam-gtk/               # GTK 4 user interface (binary: exam)
 │   ├── build.rs               # bundles data/ into a GResource
 │   ├── src/
 │   │   ├── main.rs            # command-line options, start-up
@@ -63,7 +65,7 @@ The interface uses a **ribbon**: commands sit in tabs, and each tab is split int
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│ 🐧 💾 ↶ ↷ ▾           Budget 2027.dfp — Saved      [🔍 Search (Alt+Q)]  — ▢ ✕ │ 1. Title bar
+│ 🐧 💾 ↶ ↷ ▾           Budget 2027.exam — Saved      [🔍 Search (Alt+Q)]  — ▢ ✕ │ 1. Title bar
 ├─────────────────────────────────────────────────────────────────────────────┤
 │ [File] Home  Insert  Page Layout  Formulas  Data  Review  View  Help  [💬][Share]│ 2. Ribbon tabs
 ├─────────────────────────────────────────────────────────────────────────────┤
@@ -200,7 +202,7 @@ The app reads environment variables at start-up to find the desktop
 - **Light/dark** follows the system through the desktop portal (`org.freedesktop.appearance color-scheme`) and changes live. Where the portal has no setting (common on Xfce, MATE, Cinnamon), a GTK theme name containing "dark" means dark mode.
 - **Fonts** come from the desktop's settings (Cantarell, Noto Sans, Inter, …).
 - **Narrow windows:** the ribbon first hides small-button labels, then big-button labels, then scrolls sideways.
-- **Overrides:** `--desktop <id>`, `--titlebar client|server|none`, `--dark`, `--light`, or the environment variables `DFP_DESKTOP`, `DFP_TITLEBAR`, `DFP_COLOR_SCHEME`.
+- **Overrides:** `--desktop <id>`, `--titlebar client|server|none`, `--dark`, `--light`, or the environment variables `EXAM_DESKTOP`, `EXAM_TITLEBAR`, `EXAM_COLOR_SCHEME`.
 
 GTK 4 cannot ask a Wayland compositor to draw the title bar, so on Wayland the
 app always draws it (or has none on tiling compositors).
@@ -213,7 +215,7 @@ app always draws it (or has none on tiling compositors).
 2. ✅ GTK window with the ribbon and all parts in place, styled for each desktop (no logic) ← *this step*
 3. Cell grid: draw, scroll, select, type values
 4. Formula engine: parser, `+ - * /`, `SUM`, `AVERAGE`, `MIN`, `MAX`, `IF`, cell references
-5. Save/open (own format `.dfp`, plus CSV)
+5. Save/open (own format `.exam`, plus CSV)
 6. Home tab buttons work (formatting)
 7. Import/export `.xlsx` and `.ods`
 8. Charts, filters, sorting

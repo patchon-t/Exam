@@ -1,0 +1,212 @@
+/* Layout and colours shared by every desktop. Desktop files (gnome.css, …)
+   change corners, spacing and window buttons on top of this. */
+
+window.exam {
+  background-color: @exam_bg;
+  color: @exam_fg;
+}
+
+/* Plain icons follow the text colour; painted icons keep their colours. */
+window.exam image { color: @exam_icon; }
+
+/* Buttons inside our own bars: flat until hovered. */
+.exam-titlebar button, .ribbon-tabs button, .ribbon button, .ribbon menubutton > button,
+.formula-bar button, .sheet-tabs button, .status-bar button, .backstage button {
+  background: none;
+  background-image: none;
+  border: 1px solid transparent;
+  box-shadow: none;
+  color: @exam_fg;
+  min-height: 0;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: 6px;
+  text-shadow: none;
+}
+.exam-titlebar button:hover, .ribbon-tabs button:hover, .ribbon button:hover, .ribbon menubutton > button:hover,
+.formula-bar button:hover, .sheet-tabs button:hover, .status-bar button:hover {
+  background-color: @exam_hover;
+  border-color: @exam_line;
+}
+.ribbon button:active, .ribbon menubutton > button:checked, .ribbon menubutton > button:active,
+.formula-bar button:active, .status-bar button:active {
+  background-color: @exam_press;
+}
+
+/* 1. Title bar */
+headerbar.exam-titlebar, .exam-titlebar.in-window {
+  background-color: @exam_bg;
+  background-image: none;
+  box-shadow: none;
+  border: none;
+  color: @exam_fg;
+  min-height: 40px;
+  padding: 0 6px;
+}
+.exam-titlebar .logo { margin: 0 6px 0 2px; }
+.doc-title { font-weight: 700; }
+.doc-state { color: @exam_muted; }
+entry.command-search, .command-search {
+  background-color: @exam_view;
+  border: 1px solid @exam_line;
+  border-radius: 6px;
+  min-height: 28px;
+  margin: 0 8px;
+  box-shadow: none;
+  color: @exam_fg;
+}
+
+/* 2. Ribbon tabs */
+.ribbon-tabs {
+  background-color: @exam_bg;
+  padding: 0 10px;
+}
+.ribbon-tabs button.ribbon-tab {
+  border: none;
+  border-radius: 6px 6px 0 0;
+  padding: 7px 13px 9px 13px;
+  font-size: 1.05em;
+  background-color: transparent;
+}
+.ribbon-tabs button.ribbon-tab:hover { background-color: @exam_hover; border: none; }
+.ribbon-tabs button.ribbon-tab:checked {
+  background-color: @exam_card;
+  font-weight: 700;
+  background-image: linear-gradient(to top, @exam_accent, @exam_accent);
+  background-size: 40% 3px;
+  background-position: 50% 82%;
+  background-repeat: no-repeat;
+}
+.ribbon-tabs button.file-button {
+  background-color: @exam_accent;
+  color: @exam_on_accent;
+  font-weight: 700;
+  padding: 4px 16px;
+  margin: 5px 6px 5px 0;
+  border: none;
+}
+.ribbon-tabs button.file-button:hover { background-color: shade(@exam_accent, 0.93); border: none; }
+.ribbon-tabs button.pill { border: 1px solid @exam_line; padding: 3px 12px; margin: 4px 0 4px 6px; }
+.ribbon-tabs button.pill-primary {
+  background-color: @exam_accent; color: @exam_on_accent; font-weight: 700;
+  padding: 3px 12px; margin: 4px 0 4px 6px; border: none;
+}
+window.exam .ribbon-tabs button.pill-primary image { color: @exam_on_accent; }
+.ribbon-tabs button.pill-primary:hover { background-color: shade(@exam_accent, 0.93); border: none; }
+
+/* 3. Ribbon */
+.ribbon {
+  background-color: @exam_card;
+  margin: 0 8px;
+  border-radius: 8px;
+  box-shadow: 0 1px 3px @exam_shadow;
+  min-height: 104px;
+}
+.ribbon-page { padding: 6px 28px 0 2px; }
+.ribbon-group {
+  border-right: 1px solid @exam_line;
+  padding: 0 4px;
+  margin-bottom: 6px;
+}
+.ribbon-group:last-child { border-right: none; }
+.group-label { color: @exam_muted; font-size: 0.85em; padding-top: 2px; }
+.ribbon .big, .ribbon .big > button { padding: 3px 4px; font-size: 0.9em; }
+.ribbon .big label { line-height: 1.1; }
+.ribbon .small, .ribbon .small > button { padding: 1px 4px; min-height: 20px; }
+.ribbon .dd-arrow { color: @exam_muted; }
+.ribbon dropdown.ribbon-select > button {
+  background-color: @exam_view;
+  border: 1px solid @exam_line;
+  border-radius: 5px;
+  padding: 1px 6px;
+  min-height: 20px;
+  box-shadow: none;
+  background-image: none;
+  margin-right: 3px;
+}
+.ribbon checkbutton { padding: 0 6px; }
+.ribbon checkbutton check:checked { background-color: @exam_accent; color: @exam_on_accent; border-color: shade(@exam_accent, 0.85); }
+.ribbon button.collapse { margin: 0 6px 4px 0; padding: 2px 5px; }
+.icon-glyph { font-weight: 700; color: @exam_icon; font-size: 1.05em; }
+.icon-glyph.large { font-size: 1.5em; }
+.icon-glyph.glyph-fx { font-family: serif; font-style: italic; }
+.icon-glyph.glyph-baht { color: #21A366; }
+.icon-glyph.glyph-comma, .icon-glyph.glyph-z100 { font-size: 0.75em; }
+.icon-glyph.glyph-z100.large { font-size: 1em; }
+
+/* 4. Formula bar */
+.formula-bar { padding: 8px 10px 6px 10px; }
+.formula-bar entry {
+  background-color: @exam_view;
+  border: 1px solid @exam_line;
+  border-radius: 5px;
+  min-height: 28px;
+  box-shadow: none;
+  color: @exam_fg;
+}
+.formula-bar entry:focus-within { border-color: @exam_accent; box-shadow: inset 0 0 0 1px @exam_accent; }
+.formula-bar entry.formula-entry { font-family: monospace; }
+.formula-bar button { color: @exam_muted; }
+
+/* 5–6. Grid (drawn in code; colours in grid_view.rs follow these) */
+.grid-frame { border-top: 1px solid @exam_line; background-color: @exam_view; }
+.grid-frame scrollbar { background-color: @exam_view; }
+
+/* 7. Sheet tabs */
+.sheet-tabs {
+  background-color: @exam_bg;
+  border-top: 1px solid @exam_line;
+  padding: 2px 8px;
+}
+.sheet-tabs button.sheet-tab { padding: 4px 16px; border: none; border-radius: 0 0 6px 6px; }
+.sheet-tabs button.sheet-tab:checked {
+  background-color: @exam_view;
+  color: @exam_accent_ink;
+  font-weight: 700;
+  box-shadow: inset 0 2px @exam_accent;
+}
+
+/* 8. Status bar */
+.status-bar {
+  background-color: @exam_bg;
+  border-top: 1px solid @exam_line;
+  padding: 1px 12px;
+  color: @exam_muted;
+  font-size: 0.92em;
+}
+.status-bar button { padding: 1px 4px; }
+.status-bar scale trough highlight { background-color: @exam_accent; }
+.status-bar scale slider { background-color: @exam_accent_ink; }
+.zoom-label { color: @exam_fg; font-weight: 600; }
+
+/* File view */
+.backstage { background-color: @exam_card; }
+.backstage-nav { background-color: @exam_accent; min-width: 220px; padding: 12px 0; }
+.backstage-nav button {
+  color: @exam_on_accent;
+  border-radius: 0;
+  padding: 10px 22px;
+  border: none;
+}
+window.exam .backstage-nav button image { color: @exam_on_accent; }
+.backstage-nav button:hover { background-color: rgba(255, 255, 255, 0.28); }
+.backstage-nav separator { background-color: rgba(11, 59, 27, 0.2); margin: 8px 0; }
+.backstage-main { padding: 28px 40px; }
+.backstage-title { font-size: 2em; font-weight: 300; }
+.backstage button.tile { padding: 4px; border: none; }
+.backstage button.tile:hover { background-color: @exam_hover; }
+.tile-preview {
+  min-width: 150px; min-height: 110px;
+  border: 1px solid @exam_line; border-radius: 6px;
+  background-color: @exam_bg;
+}
+window.exam .tile-preview image { color: @exam_accent_ink; }
+.recent-head { font-weight: 700; padding: 10px 6px; border-bottom: 1px solid @exam_line; }
+.recent-cell { padding: 10px 6px; border-bottom: 1px solid @exam_line; }
+
+/* Keyboard focus ring in the primary colour. */
+window.exam button:focus-visible, window.exam checkbutton:focus-visible check { outline: 2px solid alpha(@exam_accent, 0.8); outline-offset: -2px; }
+
+/* Window buttons: neutral defaults; desktop files restyle them. */
+windowcontrols button { color: @exam_fg; }
+windowcontrols button image { color: @exam_fg; }

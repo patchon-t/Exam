@@ -1,0 +1,14 @@
+/* Light mode colours. Primary colour: #3FDE71 */
+@define-color exam_accent #3FDE71;
+@define-color exam_on_accent #0B3B1B;
+@define-color exam_accent_ink #178A3F;
+@define-color exam_bg #F3F5F8;
+@define-color exam_card #FFFFFF;
+@define-color exam_view #FFFFFF;
+@define-color exam_fg #1F2328;
+@define-color exam_muted #6A717B;
+@define-color exam_line #D9DDE3;
+@define-color exam_icon #424242;
+@define-color exam_hover rgba(0, 0, 0, 0.055);
+@define-color exam_press rgba(63, 222, 113, 0.28);
+@define-color exam_shadow rgba(0, 0, 0, 0.12);

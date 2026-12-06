@@ -1,0 +1,6 @@
+[package]
+name = "exam-core"
+description = "Spreadsheet engine for Exam, part of the Door for Penguin project (no user interface code)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true

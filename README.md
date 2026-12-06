@@ -1,13 +1,13 @@
-# Door for Penguin
+# Exam
 
-A spreadsheet app for Linux, with an Office-style ribbon.
+A spreadsheet app for Linux, with an Office-style ribbon. Exam is part of the **Door for Penguin** project.
 
 - **Language:** Rust, with GTK 4 (no libadwaita, so it can look the same on every desktop)
 - **Look:** primary colour `#3FDE71`, Microsoft's open-source [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT), some painted with Excel-style colour
 - **Desktops:** its own style for GNOME, KDE Plasma, Xfce, Cinnamon, MATE, Budgie, elementary OS, COSMIC, LXQt, LXDE, Deepin, Hyprland, Sway, i3, niri and other tiling window managers
 - **Status:** step 2 of 9 done: the window with every part in place. There is no spreadsheet logic yet.
 
-![Door for Penguin on GNOME](docs/screenshots/gnome-light.png)
+![Exam on GNOME](docs/screenshots/gnome-light.png)
 
 ## Build and run
 
@@ -57,8 +57,8 @@ Run `cargo run -- --help` to see every option. `--print-desktop` shows what was 
 
 | Path | What it is |
 |---|---|
-| `penguin-core/` | Spreadsheet engine, no user interface code (cell names and number display so far) |
-| `penguin-gtk/src/` | The GTK app: `window.rs`, `ribbon.rs`, `grid_view.rs`, `backstage.rs` (File view), `desktop.rs` (desktop detection), `theme.rs` (stylesheets, light/dark), `icons.rs` |
-| `penguin-gtk/data/style/` | Stylesheets: `base.css`, colours, and one file for each desktop family |
-| `penguin-gtk/data/icons/` | Fluent icons, built by `tools/paint_icons.py` |
+| `exam-core/` | Spreadsheet engine, no user interface code (cell names and number display so far) |
+| `exam-gtk/src/` | The GTK app: `window.rs`, `ribbon.rs`, `grid_view.rs`, `backstage.rs` (File view), `desktop.rs` (desktop detection), `theme.rs` (stylesheets, light/dark), `icons.rs` |
+| `exam-gtk/data/style/` | Stylesheets: `base.css`, colours, and one file for each desktop family |
+| `exam-gtk/data/icons/` | Fluent icons, built by `tools/paint_icons.py` |
 | `docs/` | [Design](docs/DESIGN.md), [interactive mockup](docs/mockup.html), screenshots, licence notices |

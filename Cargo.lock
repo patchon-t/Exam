@@ -54,6 +54,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
+name = "exam-core"
+version = "0.1.0"
+
+[[package]]
+name = "exam-gtk"
+version = "0.1.0"
+dependencies = [
+ "exam-core",
+ "glib-build-tools",
+ "gtk4",
+ "pangocairo",
+]
+
+[[package]]
 name = "field-offset"
 version = "0.3.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -465,20 +479,6 @@ dependencies = [
  "libc",
  "pango-sys",
  "system-deps",
-]
-
-[[package]]
-name = "penguin-core"
-version = "0.1.0"
-
-[[package]]
-name = "penguin-gtk"
-version = "0.1.0"
-dependencies = [
- "glib-build-tools",
- "gtk4",
- "pangocairo",
- "penguin-core",
 ]
 
 [[package]]

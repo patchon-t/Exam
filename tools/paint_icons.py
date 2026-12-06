@@ -102,7 +102,7 @@ PAINTED=sorted(P)
 if GTK_OUT:
     import os,glob
     os.makedirs(GTK_OUT,exist_ok=True)
-    for f in glob.glob(GTK_OUT+'/dfp-*.svg'): os.remove(f)
+    for f in glob.glob(GTK_OUT+'/exam-*.svg'): os.remove(f)
     head='<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'
     for k,v in out.items():
         if k in P:
@@ -110,10 +110,10 @@ if GTK_OUT:
             # One file per theme: the outline and the badge cut-out colour differ.
             for theme,ink,bg in (('light','#424242','#ffffff'),('dark','#d6d6d6','#2a2e34')):
                 body=re.sub(r'<path d=',f'<path fill="{ink}" d=',v).replace('var(--ribbon)',bg)
-                open(f'{GTK_OUT}/dfp-{k}-{theme}.svg','w').write(head+body+'</svg>\n')
+                open(f'{GTK_OUT}/exam-{k}-{theme}.svg','w').write(head+body+'</svg>\n')
         else:
             # Plain icons are symbolic: GTK recolours them to the text colour.
-            open(f'{GTK_OUT}/dfp-{k}-symbolic.svg','w').write(head+v+'</svg>\n')
+            open(f'{GTK_OUT}/exam-{k}-symbolic.svg','w').write(head+v+'</svg>\n')
     sys.exit(0)
 print('const FLUENT='+json.dumps(out,separators=(',',':'))+';')
 print('const PAINTED='+json.dumps(PAINTED)+';')
