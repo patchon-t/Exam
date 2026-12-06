@@ -3,6 +3,6 @@ members = ["exam-core", "exam-gtk"]
 resolver = "2"
 
 [workspace.package]
-version = "0.0.1-beta"
+version = "0.0.2-beta"
 edition = "2021"
 license = "GPL-3.0-or-later"

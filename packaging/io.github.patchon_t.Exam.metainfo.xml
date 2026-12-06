@@ -33,6 +33,11 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.0.2-beta" date="2026-12-06" type="development">
+      <description>
+        <p>0.02 Beta: type in cells, undo and redo, copy and paste, and formulas that calculate, with 26 functions.</p>
+      </description>
+    </release>
     <release version="0.0.1-beta" date="2026-12-06" type="development">
       <description>
         <p>0.01 Beta, the first preview: the ribbon window, styled for each desktop, and opening and saving Excel workbooks (.xlsx).</p>
