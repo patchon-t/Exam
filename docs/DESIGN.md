@@ -142,7 +142,18 @@ Clicking **File** covers the window with a full-page view: a blue side menu (Bac
 **Icons**
 
 - [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) by Microsoft, **Regular** style, MIT licence
-- Single colour, so they follow the light/dark theme. Fluent also has colour versions, but only for about a quarter of the icons we need, so we use Regular everywhere for a consistent look.
+- Most icons are single colour (dark grey, light grey in dark mode). **Selected icons are painted with colour, using Excel's icons as the reference.** Commands that are plain in Excel stay plain.
+- Colour is added in three ways:
+
+| Way | Icons |
+|---|---|
+| Coloured fill under the dark outline | Paste (brown board, white paper), Format Painter (yellow), Conditional Formatting (red/blue cells, amber lightning), Format as Table (blue header), Cell Styles (four colours), Clear (pink eraser), Pictures, Shapes, Column/Pie charts, Suggested Charts, Themes, Date & Time, Name Manager / Define Name (amber tag), From Web, Flash Fill, Protect Sheet / Workbook (gold), What's New |
+| Coloured badge in the corner | Insert (green +), Delete (red ✕), Format (blue pencil), Data Validation (green ✓) |
+| Whole icon in one colour | Fill and Sort & Filter (blue), Line chart, Recently Used, Trace Precedents/Dependents, Help (blue), Refresh All (green), ฿ currency (green) |
+
+- Colour bars under Fill Colour (yellow) and Font Colour (red) show the current colour
+- Palette: blue `#2B7CD3`, light blue `#A9CDF2`, green `#21A366`, red `#D83B3B`, amber `#F2B233`, yellow `#FFC83D`, orange `#E97B26`, pink `#F59AB5`, brown `#C98A4B`
+- `tools/paint_icons.py` builds the painted icons from the Fluent SVG files, so they can be rebuilt or changed
 - 20 px in small buttons, 28 px in big ribbon buttons
 - In the GTK app the SVGs are bundled as a GResource and renamed `*-symbolic.svg`, so GTK recolours them from the stylesheet
 - A few commands use plain characters instead of an icon: `fx`, `฿`, `000` (thousands) and `100%`
