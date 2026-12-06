@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.patchon_t.Exam</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Exam</name>
+  <summary>Spreadsheet for Linux with an Office-style ribbon</summary>
+  <description>
+    <p>
+      Exam is a spreadsheet app with a ribbon like Microsoft Excel, styled to fit
+      GNOME, KDE Plasma, Xfce, Cinnamon, Hyprland and other desktops.
+      It is part of the Door for Penguin project.
+    </p>
+    <p>
+      Excel workbooks (.xlsx) are the default format. Exam also opens .xlsm,
+      .xlsb, .xls and OpenDocument (.ods) spreadsheets.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.patchon_t.Exam.desktop</launchable>
+  <url type="homepage">https://github.com/patchon-t/Exam</url>
+  <developer id="io.github.patchon_t">
+    <name>Door for Penguin</name>
+  </developer>
+  <categories>
+    <category>Office</category>
+    <category>Spreadsheet</category>
+  </categories>
+  <provides>
+    <binary>exam</binary>
+    <mediatype>application/vnd.openxmlformats-officedocument.spreadsheetml.sheet</mediatype>
+    <mediatype>application/vnd.oasis.opendocument.spreadsheet</mediatype>
+    <mediatype>application/vnd.ms-excel</mediatype>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-06">
+      <description>
+        <p>First preview: the ribbon window, opening and saving .xlsx files.</p>
+      </description>
+    </release>
+  </releases>
+</component>
