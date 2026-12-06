@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Door for Penguin — Interface Mockup</title>
+<style>
+  :root{
+    --bg:#fafafa; --win:#ffffff; --hdr:#ebebeb; --bar:#f6f6f6; --line:#dcdcdc;
+    --grid:#e6e6e6; --text:#2e3436; --muted:#77767b; --accent:#3584e4;
+    --accent-soft:#3584e422; --head:#f2f2f2; --head-sel:#d0e2fa; --btn-hover:#0000000f;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#1e1e1e; --win:#242424; --hdr:#303030; --bar:#2a2a2a; --line:#3a3a3a;
+      --grid:#383838; --text:#f0f0f0; --muted:#9a9996; --head:#2d2d2d; --head-sel:#1f4a80;
+      --accent:#78aeed; --accent-soft:#78aeed33; --btn-hover:#ffffff14; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:13px/1.3 Cantarell,"Noto Sans",system-ui,sans-serif;
+       display:flex;justify-content:center;padding:24px}
+  .window{width:min(1180px,100%);background:var(--win);border-radius:12px;overflow:hidden;
+          box-shadow:0 2px 14px #0003,0 0 0 1px #0000001a;display:flex;flex-direction:column;height:720px}
+  .row{display:flex;align-items:center;gap:4px}
+  button,.dd{background:transparent;border:0;color:inherit;font:inherit;border-radius:6px;padding:5px 8px;cursor:default;min-width:28px}
+  button:hover,.dd:hover{background:var(--btn-hover)}
+  button.on{background:var(--accent-soft);color:var(--accent)}
+  .dd{border:1px solid var(--line);display:inline-flex;gap:6px;align-items:center;padding:3px 8px}
+  .sep{width:1px;height:20px;background:var(--line);margin:0 4px}
+  .label{position:relative}
+  .tag{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:#e01b24;color:#fff;font-size:10px;font-weight:700;
+       border-radius:9px;padding:1px 6px;pointer-events:none;opacity:.85}
+  /* 1 header bar */
+  .header{background:var(--hdr);height:46px;padding:0 6px;justify-content:space-between;border-bottom:1px solid var(--line)}
+  .title{font-weight:700;text-align:center}.title small{display:block;font-weight:400;color:var(--muted);font-size:11px}
+  .wc{width:22px;height:22px;border-radius:50%;background:var(--btn-hover);display:inline-grid;place-items:center;font-size:11px;margin-left:6px}
+  /* 2 toolbar */
+  .toolbar{background:var(--bar);padding:5px 8px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  /* 3 formula bar */
+  .fbar{padding:5px 8px;gap:6px;border-bottom:1px solid var(--line)}
+  .namebox{width:110px}
+  input{background:var(--win);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:inherit}
+  input:focus{outline:2px solid var(--accent);outline-offset:-1px}
+  #formula{flex:1;font-family:"Source Code Pro",monospace}
+  .fx{font-style:italic;font-weight:700;color:var(--muted)}
+  /* 4-5 grid */
+  .gridwrap{flex:1;overflow:auto;position:relative}
+  table{border-collapse:separate;border-spacing:0;table-layout:fixed}
+  th,td{border-right:1px solid var(--grid);border-bottom:1px solid var(--grid);height:24px;padding:0 6px;white-space:nowrap;overflow:hidden}
+  th{background:var(--head);color:var(--muted);font-weight:400;position:sticky;z-index:1}
+  thead th{top:0;width:96px;text-align:center}
+  tbody th{left:0;width:46px;text-align:center}
+  thead th.corner{left:0;z-index:2;width:46px}
+  th.sel{background:var(--head-sel);color:var(--text);font-weight:700}
+  td{width:96px;cursor:cell}
+  td.num{text-align:right;font-variant-numeric:tabular-nums}
+  td.b{font-weight:700}
+  td.inrange{background:var(--accent-soft)}
+  td.active{outline:2px solid var(--accent);outline-offset:-2px;position:relative}
+  td.active::after{content:"";position:absolute;right:-1px;bottom:-1px;width:6px;height:6px;background:var(--accent);border:1px solid var(--win)}
+  /* 6 tabs */
+  .tabs{border-top:1px solid var(--line);background:var(--bar);padding:3px 6px;gap:2px}
+  .tab{padding:4px 14px;border-radius:6px}
+  .tab.on{background:var(--win);box-shadow:inset 0 -2px 0 var(--accent);font-weight:700}
+  /* 7 status */
+  .status{border-top:1px solid var(--line);padding:4px 12px;color:var(--muted);justify-content:space-between;font-size:12px}
+  .status b{color:var(--text);font-weight:600}
+  input[type=range]{width:110px;padding:0;accent-color:var(--accent)}
+  .legend{max-width:1180px;margin:16px auto 0;color:var(--muted)}
+  .wrap{display:flex;flex-direction:column;width:min(1180px,100%)}
+  label.toggle{user-select:none;margin-bottom:10px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<label class="toggle"><input type="checkbox" id="showTags"> Show part numbers (match docs/DESIGN.md §2.2)</label>
+<div class="window">
+
+  <!-- 1. Header bar -->
+  <div class="row header label">
+    <div class="row">
+      <button title="Main menu">☰</button>
+      <button title="Open (Ctrl+O)">📂</button>
+      <button title="Save (Ctrl+S)">💾</button>
+      <span class="sep"></span>
+      <button title="Undo (Ctrl+Z)">↶</button>
+      <button title="Redo (Ctrl+Shift+Z)">↷</button>
+    </div>
+    <div class="title">Budget 2027.dfp<small>Door for Penguin</small></div>
+    <div class="row">
+      <button title="Find (Ctrl+F)">🔍</button>
+      <button title="More">⋮</button>
+      <span class="wc">—</span><span class="wc">✕</span>
+    </div>
+    <span class="tag">1</span>
+  </div>
+
+  <!-- 2. Toolbar -->
+  <div class="row toolbar label">
+    <span class="dd">Cantarell ▾</span><span class="dd">11 ▾</span>
+    <span class="sep"></span>
+    <button id="bBold" title="Bold (Ctrl+B)"><b>B</b></button>
+    <button title="Italic (Ctrl+I)"><i>I</i></button>
+    <button title="Underline (Ctrl+U)"><u>U</u></button>
+    <button title="Strikethrough"><s>S</s></button>
+    <span class="sep"></span>
+    <button title="Align left">⫷</button><button title="Center">≡</button><button title="Align right">⫸</button>
+    <span class="sep"></span>
+    <button title="Text color"><span style="border-bottom:3px solid #e01b24">A</span></button>
+    <button title="Fill color"><span style="border-bottom:3px solid #f6d32d">▇</span></button>
+    <button title="Borders">⊞</button><button title="Merge cells">⊟</button>
+    <span class="sep"></span>
+    <button title="Currency">฿</button><button title="Percent">%</button>
+    <button title="More decimals">.00</button><button title="Fewer decimals">.0</button>
+    <span class="sep"></span>
+    <button title="AutoSum (Alt+=)">Σ ▾</button><button title="Insert chart">📊</button><button title="Filter">⏷</button>
+    <span class="tag">2</span>
+  </div>
+
+  <!-- 3. Formula bar -->
+  <div class="row fbar label">
+    <input class="namebox" id="namebox" value="B5" title="Name box: type a cell to jump">
+    <button class="fx" title="Insert function">fx</button>
+    <input id="formula" value="=SUM(B2:B4)">
+    <span class="tag">3</span>
+  </div>
+
+  <!-- 4 + 5. Grid -->
+  <div class="gridwrap label" id="gw">
+    <table id="grid"></table>
+    <span class="tag" style="top:12px;transform:none;right:20px">4·5</span>
+  </div>
+
+  <!-- 6. Sheet tabs -->
+  <div class="row tabs label">
+    <button title="Previous sheet">◀</button><button title="Next sheet">▶</button>
+    <span class="sep"></span>
+    <span class="tab on">Budget</span><span class="tab">Savings</span><span class="tab">Notes</span>
+    <button title="Add sheet">＋</button>
+    <span class="tag">6</span>
+  </div>
+
+  <!-- 7. Status bar -->
+  <div class="row status label">
+    <span id="mode">Ready</span>
+    <span id="stats"></span>
+    <span class="row">− <input type="range" min="50" max="200" value="100" id="zoom"> + <b id="zv">100%</b></span>
+    <span class="tag" style="right:200px">7</span>
+  </div>
+</div>
+<p class="legend">Static mockup for step 1. Click a cell or drag over cells to see the name box, formula bar and status bar update.
+The real app will be built with Rust + GTK 4 + libadwaita and will follow the system light/dark theme the same way this page does.</p>
+</div>
+
+<script>
+const COLS=12, ROWS=30, L=i=>String.fromCharCode(65+i);
+const data={A1:"Item",B1:"Jan",C1:"Feb",D1:"Mar",E1:"Total",
+  A2:"Rent",B2:8000,C2:8000,D2:8000, A3:"Food",B3:4500,C3:5200,D3:4800,
+  A4:"Transport",B4:1200,C4:1100,D4:1350, A5:"Total"};
+const f={};
+for(const c of "BCD"){ f[c+5]=`=SUM(${c}2:${c}4)`; data[c+5]=[2,3,4].reduce((s,r)=>s+data[c+r],0); }
+for(const r of [2,3,4,5]){ f["E"+r]=`=SUM(B${r}:D${r})`; data["E"+r]=data["B"+r]+data["C"+r]+data["D"+r]; }
+const bold=new Set(["A1","B1","C1","D1","E1","A5","B5","C5","D5","E5"]);
+const fmt=v=>typeof v==="number"?v.toLocaleString("en-US"):(v??"");
+const g=document.getElementById("grid");
+let h="<thead><tr><th class='corner'></th>"; for(let c=0;c<COLS;c++)h+=`<th data-c="${c}">${L(c)}</th>`; h+="</tr></thead><tbody>";
+for(let r=1;r<=ROWS;r++){ h+=`<tr><th data-r="${r}">${r}</th>`;
+  for(let c=0;c<COLS;c++){const id=L(c)+r,v=data[id];
+    h+=`<td data-id="${id}" data-c="${c}" data-r="${r}" class="${typeof v==="number"?"num":""} ${bold.has(id)?"b":""}">${fmt(v)}</td>`;}
+  h+="</tr>";}
+g.innerHTML=h+"</tbody>";
+
+let anchor=null, drag=false;
+function select(a,b){
+  const c1=Math.min(a.c,b.c),c2=Math.max(a.c,b.c),r1=Math.min(a.r,b.r),r2=Math.max(a.r,b.r);
+  g.querySelectorAll("td").forEach(td=>{const c=+td.dataset.c,r=+td.dataset.r;
+    td.classList.toggle("inrange",c>=c1&&c<=c2&&r>=r1&&r<=r2&&!(c===a.c&&r===a.r));
+    td.classList.toggle("active",c===a.c&&r===a.r);});
+  g.querySelectorAll("thead th[data-c]").forEach(th=>th.classList.toggle("sel",+th.dataset.c>=c1&&+th.dataset.c<=c2));
+  g.querySelectorAll("tbody th").forEach(th=>th.classList.toggle("sel",+th.dataset.r>=r1&&+th.dataset.r<=r2));
+  const id=L(a.c)+a.r;
+  namebox.value=(c1===c2&&r1===r2)?id:`${L(c1)}${r1}:${L(c2)}${r2}`;
+  formula.value=f[id]??(data[id]??"");
+  const nums=[]; for(let c=c1;c<=c2;c++)for(let r=r1;r<=r2;r++){const v=data[L(c)+r]; if(typeof v==="number")nums.push(v);}
+  const s=nums.reduce((x,y)=>x+y,0);
+  stats.innerHTML=nums.length?`Sum: <b>${fmt(s)}</b> &nbsp; Average: <b>${fmt(Math.round(s/nums.length*100)/100)}</b> &nbsp; Count: <b>${nums.length}</b>`:"";
+}
+const pos=td=>({c:+td.dataset.c,r:+td.dataset.r});
+g.addEventListener("mousedown",e=>{const td=e.target.closest("td");if(!td)return;anchor=pos(td);drag=true;select(anchor,anchor);e.preventDefault();});
+g.addEventListener("mouseover",e=>{const td=e.target.closest("td");if(drag&&td)select(anchor,pos(td));});
+addEventListener("mouseup",()=>drag=false);
+namebox.addEventListener("change",()=>{const m=namebox.value.toUpperCase().match(/^([A-L])(\d+)$/);
+  if(m&&+m[2]>=1&&+m[2]<=ROWS){anchor={c:m[1].charCodeAt(0)-65,r:+m[2]};select(anchor,anchor);}});
+formula.addEventListener("focus",()=>mode.textContent="Edit");
+formula.addEventListener("blur",()=>mode.textContent="Ready");
+zoom.addEventListener("input",()=>{zv.textContent=zoom.value+"%";g.style.zoom=zoom.value/100;});
+const tagsBox=document.getElementById("showTags");
+const syncTags=()=>document.querySelectorAll(".tag").forEach(t=>t.style.display=tagsBox.checked?"":"none");
+tagsBox.addEventListener("change",syncTags); syncTags();
+anchor={c:1,r:5}; select(anchor,anchor);
+</script>
+</body>
+</html>

@@ -1,2 +1,8 @@
-# Exam
-spreadsheet-For-linux In Project Door for penguin
+# Door for Penguin
+
+A spreadsheet app for Linux.
+
+- **Language:** Rust, with GTK 4 + libadwaita for the interface
+- **Status:** Step 1, interface design
+
+See [docs/DESIGN.md](docs/DESIGN.md) for the design and the reasons for the language choice, and open [docs/mockup.html](docs/mockup.html) in a browser to see the interface mockup.
