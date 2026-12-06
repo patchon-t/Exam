@@ -6,7 +6,7 @@ A spreadsheet app for Linux, with an Office-style ribbon. Exam is part of the **
 - **Look:** primary colour `#3FDE71`, Microsoft's open-source [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT), some painted with Excel-style colour
 - **Desktops:** its own style for GNOME, KDE Plasma, Xfce, Cinnamon, MATE, Budgie, elementary OS, COSMIC, LXQt, LXDE, Deepin, Hyprland, Sway, i3, niri and other tiling window managers
 - **Files:** Excel's **.xlsx is the default format**. Exam opens `.xlsx`, `.xlsm`, `.xlsb`, `.xls` and `.ods`, and always saves `.xlsx`
-- **Status:** type values and formulas, and open and save files. Formulas are calculated as you type. Formatting from the Home tab comes next
+- **Status:** type values and formulas, format cells from the Home tab, and open and save files. Formulas are calculated as you type
 
 ![Exam on GNOME](docs/screenshots/gnome-light.png)
 
@@ -49,8 +49,8 @@ cargo run --release -- "Budget 2027.xlsx"
 GitHub Actions builds Exam as an AppImage (one file, no install) on every push: open the repository's **Actions** tab, pick the latest *AppImage* run, and download **Exam-AppImage** under *Artifacts*. Pushing a tag such as `v0.1.0` also attaches the AppImage to a release.
 
 ```bash
-chmod +x Exam-0.0.2-beta-x86_64.AppImage
-./Exam-0.0.2-beta-x86_64.AppImage
+chmod +x Exam-0.0.3-beta-x86_64.AppImage
+./Exam-0.0.3-beta-x86_64.AppImage
 ```
 
 It needs glibc 2.39 or newer (Ubuntu 24.04, Fedora 40, Debian 13, Arch and newer). To build it yourself: `tools/build-appimage.sh`.
@@ -61,11 +61,12 @@ It needs glibc 2.39 or newer (Ubuntu 24.04, Fedora 40, Debian 13, Arch and newer
 |---|---|
 | Fill a cell | Just type, then Enter (down), Tab (right) or an arrow key. Esc cancels |
 | Change a cell | F2, a double-click, or the formula bar |
-| Numbers | `1200`, `1,200.50`, `-3`, `(100)` (negative), `50%` (0.5), `1e6` |
+| Numbers | `1200`, `1,200.50`, `-3`, `(100)` (negative), `50%` (0.5), `฿1,200` or `$5`, `1e6`. A percentage, thousands separator or currency sign also sets the number format |
+| Dates and times | `6/12/2026` (day first), `2026-12-06`, `14:30`, `2:30 PM`, `6/12/2026 14:30` |
 | TRUE / FALSE | `true`, `false` in any case |
 | Text that looks like a number | Start with an apostrophe: `'007` |
 | Formulas | Start with `=`, for example `=SUM(B2:B9)` or `=IF(E2>1000,"high","ok")`. See *Formulas* below |
-| Clear | Delete (bold and fill colour stay) |
+| Clear | Delete (formatting stays) |
 | Undo / Redo | Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) |
 | Copy / Cut / Paste | Ctrl+C / Ctrl+X / Ctrl+V. Inside Exam, formulas move with the cells (`=SUM(B2:D2)` pasted one row down becomes `=SUM(B3:D3)`; `$B$2` stays). To other apps it copies tab-separated text. Cut clears the cells right away |
 | Move faster | Ctrl+arrow (edge of the data), Home, Ctrl+Home, Ctrl+End, Page Up/Down, Ctrl+A (select all) |
@@ -84,6 +85,19 @@ Formulas are calculated as soon as you press Enter, and every formula that depen
 - Missing closing brackets are added for you. A formula with a mistake stays in the cell and the status bar says what is wrong.
 - Errors: `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#NUM!`, and `#CIRC!` for a formula that refers to itself.
 - **Files from Excel:** a formula using a function Exam doesn't know yet (VLOOKUP, for example) keeps the result saved in the file. Typed in Exam, it shows `#NAME?` but is kept, and Excel calculates it when it opens the file. Closing a window, New and Open ask before throwing away changes you have not saved.
+
+## Formatting
+
+The Home tab works:
+
+- **Font:** font (every font on your system), size, bigger and smaller, **bold** (Ctrl+B), *italic* (Ctrl+I), underline (Ctrl+U), double underline, strikethrough (Ctrl+5), borders, fill colour and font colour (the button uses the colour shown, the arrow opens the palette).
+- **Alignment:** top, middle and bottom; left, centre and right; indent; Wrap Text. Rows grow to fit big fonts and wrapped text.
+- **Number:** General, Number, Currency, Accounting, Short Date, Long Date, Time, Percentage, Fraction, Scientific and Text, and ฿ (or $ € £ ¥), %, thousands separator, more and fewer decimals. Custom Excel format codes from files are shown too, including colours such as `[Red]` and the Thai Buddhist year (`bbbb`).
+- **Cell Styles:** Good, Bad, Neutral, Accent, Title, Heading 1 and 2, Total, Note and Input.
+- **Format Painter:** click it, then click or drag over the cells that should look the same (Esc cancels).
+- **Clear:** Clear All, Clear Formats, Clear Contents. **Paste:** Paste Values, Paste Formulas, Paste Formatting.
+
+The buttons show the formatting of the active cell. Formatting can be undone like any other change. A number too wide for its cell shows `####`, as in Excel.
 
 ## Install, and open .xlsx files with Exam
 
@@ -107,8 +121,8 @@ Remove it again with `tools/install.sh --uninstall`. You can also pick Exam in y
 |---|---|
 | Open | `.xlsx` (default), `.xlsm`, `.xlsb`, `.xls`, `.ods` |
 | Save | `.xlsx` always. Save on a `.xls` or `.ods` file asks for a new `.xlsx` name |
-| Kept | sheet names, text, numbers, TRUE/FALSE, errors, formulas with their last result, bold and fill colours (written) |
-| Not kept yet | other formatting, charts, pictures, comments. Saving over an `.xlsx` that Exam did not write asks first, and offers *Save a Copy…* |
+| Kept | sheet names, text, numbers, TRUE/FALSE, errors, formulas with their last result, and cell formatting: fonts, colours, fill, borders, alignment, wrap, number formats, row heights (formatting is read from `.xlsx` only) |
+| Not kept yet | column widths, merged cells, conditional formatting, charts, pictures, comments. Saving over an `.xlsx` that Exam did not write asks first, and offers *Save a Copy…* |
 
 Shortcuts: Ctrl+N new, Ctrl+O open, Ctrl+S save, Ctrl+Shift+S save as. The File view lists recent workbooks.
 
