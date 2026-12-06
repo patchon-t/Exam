@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 32 32">
+  <rect x="5" y="3" width="22" height="27" rx="3" fill="#3FDE71"/>
+  <rect x="8" y="6" width="16" height="24" rx="8" fill="#ffffff"/>
+  <ellipse cx="16" cy="20" rx="6" ry="8" fill="#1d2228"/>
+  <ellipse cx="16" cy="22" rx="3.6" ry="5.6" fill="#ffffff"/>
+  <circle cx="14" cy="15" r="1" fill="#ffffff"/><circle cx="18" cy="15" r="1" fill="#ffffff"/>
+  <path d="M14.6 17.2h2.8L16 19z" fill="#f29a1d"/>
+</svg>

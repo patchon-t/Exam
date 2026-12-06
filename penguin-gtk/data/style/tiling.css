@@ -1,0 +1,16 @@
+/* Hyprland, Sway, i3, niri and other tiling window managers.
+   The compositor draws borders, gaps and rounding, so the app stays square,
+   has no shadow and no window buttons, and uses compact spacing. */
+window.dfp { border-radius: 0; box-shadow: none; }
+headerbar.dfp-titlebar, .dfp-titlebar.in-window { min-height: 32px; padding: 0 4px; }
+.ribbon { margin: 0; border-radius: 0; box-shadow: none; border-top: 1px solid @dfp_line; border-bottom: 1px solid @dfp_line; min-height: 90px; }
+.ribbon-page { padding-top: 3px; }
+.ribbon-tabs { padding: 0 4px; }
+.ribbon-tabs button.ribbon-tab { padding: 4px 10px 6px 10px; border-radius: 0; font-size: 1em; }
+.ribbon-tabs button.ribbon-tab:checked { background-size: 100% 2px; background-position: 50% 100%; }
+.ribbon-tabs button.file-button, .ribbon-tabs button.pill, .ribbon-tabs button.pill-primary { border-radius: 2px; margin-top: 3px; margin-bottom: 3px; }
+.ribbon button, .ribbon menubutton > button, .dfp-titlebar button,
+.formula-bar button, .status-bar button, .sheet-tabs button { border-radius: 2px; }
+.formula-bar { padding: 4px; }
+.formula-bar entry, entry.command-search { border-radius: 2px; min-height: 24px; }
+.sheet-tabs button.sheet-tab { border-radius: 0; }

@@ -1,0 +1,16 @@
+/* COSMIC and Deepin: large radius and pill-shaped buttons. */
+window.dfp.csd { border-radius: 16px 16px 0 0; }
+windowcontrols button {
+  min-width: 26px; min-height: 26px; padding: 0; margin: 0 3px;
+  border-radius: 9999px; background-color: alpha(@dfp_fg, 0.08); border: none; box-shadow: none;
+}
+windowcontrols button:hover { background-color: alpha(@dfp_fg, 0.15); }
+windowcontrols button.close:hover { background-color: @dfp_accent; }
+windowcontrols button.close:hover image { color: @dfp_on_accent; }
+.ribbon { border-radius: 16px; }
+.ribbon button, .ribbon menubutton > button, .dfp-titlebar button,
+.formula-bar button, .status-bar button, .sheet-tabs button { border-radius: 9999px; }
+.ribbon .big, .ribbon .big > button { border-radius: 12px; }
+.ribbon-tabs button.ribbon-tab { border-radius: 12px 12px 0 0; }
+.ribbon-tabs button.file-button, .ribbon-tabs button.pill, .ribbon-tabs button.pill-primary { border-radius: 9999px; }
+.formula-bar entry, entry.command-search { border-radius: 9999px; }

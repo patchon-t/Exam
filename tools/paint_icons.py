@@ -2,9 +2,12 @@
 # with Excel-style colour painted onto selected icons.
 import re,json
 import sys
-# Usage: python3 tools/paint_icons.py <icons-dir> > fluent.js
+# Usage:
+#   python3 tools/paint_icons.py <icons-dir> > fluent.js          (for docs/mockup.html)
+#   python3 tools/paint_icons.py <icons-dir> --gtk <out-dir>      (SVG files for the GTK app)
 #   <icons-dir> = the icons/ folder of the npm package @fluentui/svg-icons (MIT, by Microsoft)
 D=sys.argv[1].rstrip('/')+'/'
+GTK_OUT=sys.argv[3] if len(sys.argv)>3 and sys.argv[2]=='--gtk' else None
 # Our command name -> Fluent icon name
 M=dict(save='save',undo='arrow_undo',redo='arrow_redo',search='search',paste='clipboard_paste',cut='cut',copy='copy',painter='paint_brush',
 grow='font_increase',shrink='font_decrease',bold='text_bold',italic='text_italic',underline='text_underline',dunder='text_underline_double',strike='text_strikethrough',
@@ -20,7 +23,7 @@ group='group',ungroup='group_dismiss',margins='document_margins',orientp='orient
 lock='lock_closed',protectwb='shield_lock',share='share',normal='grid',pagebreak='document_page_break',pagelay='document_one_page',zoom='zoom_in',zsel='zoom_fit',newwin='window_new',
 freeze='table_freeze_column_and_row',split='split_vertical',hide='eye_off',unhide='eye',chevron='chevron_up',home='home',open='folder_open',print='print',export='arrow_export',back='arrow_left',
 info='info',newdoc='document_add',saveas='save_edit',help='question_circle',feedback='person_feedback',whatsnew='sparkle',keyboard='keyboard',guide='book_question_mark',
-delete='delete',prev='arrow_previous',next='arrow_next',add='add',receipt='receipt',todo='task_list_ltr',calendar='calendar',budget='money')
+delete='delete',dropdown='chevron_down',close='dismiss',enter='checkmark',chevron_left='chevron_left',chevron_right='chevron_right',minus='subtract',prev='arrow_previous',next='arrow_next',add='add',receipt='receipt',todo='task_list_ltr',calendar='calendar',budget='money')
 def path(n,v='regular'):
     s=open(f'{D}{n}_24_{v}.svg').read()
     return re.search(r'<svg[^>]*>(.*)</svg>',s,re.S).group(1)
@@ -96,5 +99,21 @@ P={
 out={k.rstrip('_'):path(n) for k,n in M.items()}
 for k,v in P.items(): out[k]=v
 PAINTED=sorted(P)
+if GTK_OUT:
+    import os,glob
+    os.makedirs(GTK_OUT,exist_ok=True)
+    for f in glob.glob(GTK_OUT+'/dfp-*.svg'): os.remove(f)
+    head='<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'
+    for k,v in out.items():
+        if k in P:
+            # Painted icons keep their colours, so they are not symbolic.
+            # One file per theme: the outline and the badge cut-out colour differ.
+            for theme,ink,bg in (('light','#424242','#ffffff'),('dark','#d6d6d6','#2a2e34')):
+                body=re.sub(r'<path d=',f'<path fill="{ink}" d=',v).replace('var(--ribbon)',bg)
+                open(f'{GTK_OUT}/dfp-{k}-{theme}.svg','w').write(head+body+'</svg>\n')
+        else:
+            # Plain icons are symbolic: GTK recolours them to the text colour.
+            open(f'{GTK_OUT}/dfp-{k}-symbolic.svg','w').write(head+v+'</svg>\n')
+    sys.exit(0)
 print('const FLUENT='+json.dumps(out,separators=(',',':'))+';')
 print('const PAINTED='+json.dumps(PAINTED)+';')

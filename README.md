@@ -1,9 +1,64 @@
 # Door for Penguin
 
-A spreadsheet app for Linux.
+A spreadsheet app for Linux, with an Office-style ribbon.
 
-- **Language:** Rust, with GTK 4 and a custom ribbon interface (Office style)
-- **Look:** primary colour `#3FDE71`, Microsoft's open-source [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT)
-- **Status:** Step 1, interface design
+- **Language:** Rust, with GTK 4 (no libadwaita, so it can look the same on every desktop)
+- **Look:** primary colour `#3FDE71`, Microsoft's open-source [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT), some painted with Excel-style colour
+- **Desktops:** its own style for GNOME, KDE Plasma, Xfce, Cinnamon, MATE, Budgie, elementary OS, COSMIC, LXQt, LXDE, Deepin, Hyprland, Sway, i3, niri and other tiling window managers
+- **Status:** step 2 of 9 done: the window with every part in place. There is no spreadsheet logic yet.
 
-See [docs/DESIGN.md](docs/DESIGN.md) for the design and the reasons for the language choice, and open [docs/mockup.html](docs/mockup.html) in a browser to see the interface mockup.
+![Door for Penguin on GNOME](docs/screenshots/gnome-light.png)
+
+## Build and run
+
+You need Rust (1.87 or newer) and the GTK 4 development files (4.14 or newer).
+
+Ubuntu / Debian:
+
+```bash
+sudo apt install libgtk-4-dev build-essential
+```
+
+Fedora:
+
+```bash
+sudo dnf install gtk4-devel gcc
+```
+
+Arch / Manjaro:
+
+```bash
+sudo pacman -S gtk4 base-devel
+```
+
+Then build and start the app:
+
+```bash
+cargo run --release
+```
+
+## Desktop styles
+
+The app detects the desktop it runs on and picks a matching style: corner radius, spacing, window buttons, and who draws the title bar. To preview another desktop's style:
+
+```bash
+cargo run -- --desktop kde
+```
+
+```bash
+cargo run -- --desktop hyprland --dark
+```
+
+Run `cargo run -- --help` to see every option. `--print-desktop` shows what was detected.
+
+![The style on each desktop](docs/screenshots/desktop-styles.png)
+
+## Project layout
+
+| Path | What it is |
+|---|---|
+| `penguin-core/` | Spreadsheet engine, no user interface code (cell names and number display so far) |
+| `penguin-gtk/src/` | The GTK app: `window.rs`, `ribbon.rs`, `grid_view.rs`, `backstage.rs` (File view), `desktop.rs` (desktop detection), `theme.rs` (stylesheets, light/dark), `icons.rs` |
+| `penguin-gtk/data/style/` | Stylesheets: `base.css`, colours, and one file for each desktop family |
+| `penguin-gtk/data/icons/` | Fluent icons, built by `tools/paint_icons.py` |
+| `docs/` | [Design](docs/DESIGN.md), [interactive mockup](docs/mockup.html), screenshots, licence notices |
