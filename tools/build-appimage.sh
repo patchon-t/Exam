@@ -3,7 +3,7 @@
 #
 #   tools/build-appimage.sh          → dist/Exam-<version>-x86_64.AppImage
 #
-# Needs: Rust, the GTK 4 development files, curl. The AppImage tools
+# Needs: Rust, the GTK 4 development files, curl, rsvg-convert. The AppImage tools
 # (linuxdeploy, its GTK plugin, appimagetool) are downloaded once into
 # target/appimage-tools/.
 #
@@ -47,6 +47,13 @@ install -Dm644 "$ROOT/packaging/$APP_ID.desktop" "$APPDIR/usr/share/applications
 install -Dm644 "$ROOT/packaging/$APP_ID.metainfo.xml" "$APPDIR/usr/share/metainfo/$APP_ID.metainfo.xml"
 install -Dm644 "$ROOT/exam-gtk/data/icons/scalable/apps/$APP_ID.svg" \
     "$APPDIR/usr/share/icons/hicolor/scalable/apps/$APP_ID.svg"
+
+# AppImage launchers and file managers want a PNG icon (needs rsvg-convert, package librsvg2-bin).
+PNG=$APPDIR/usr/share/icons/hicolor/256x256/apps/$APP_ID.png
+mkdir -p "$(dirname "$PNG")"
+rsvg-convert -w 256 -h 256 -o "$PNG" "$ROOT/exam-gtk/data/icons/scalable/apps/$APP_ID.svg"
+cp "$PNG" "$APPDIR/$APP_ID.png"
+ln -sf "$APP_ID.png" "$APPDIR/.DirIcon"
 
 # Copy GTK 4 and every library Exam needs into the AppDir.
 export DEPLOY_GTK_VERSION=4

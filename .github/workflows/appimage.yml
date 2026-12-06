@@ -34,7 +34,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libgtk-4-dev librsvg2-common libglib2.0-bin pkg-config file xvfb dbus-x11
+            libgtk-4-dev librsvg2-common librsvg2-bin libglib2.0-bin pkg-config file xvfb dbus-x11
 
       - name: Update Rust
         run: rustup update stable && rustup default stable
