@@ -3,200 +3,418 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Door for Penguin — Interface Mockup</title>
+<title>Door for Penguin — Ribbon Interface Mockup</title>
 <style>
   :root{
-    --bg:#fafafa; --win:#ffffff; --hdr:#ebebeb; --bar:#f6f6f6; --line:#dcdcdc;
-    --grid:#e6e6e6; --text:#2e3436; --muted:#77767b; --accent:#3584e4;
-    --accent-soft:#3584e422; --head:#f2f2f2; --head-sel:#d0e2fa; --btn-hover:#0000000f;
+    --bg:#e9ecf1; --win:#ffffff; --title:#f3f5f8; --ribbon:#ffffff; --tabs:#f3f5f8; --line:#d9dde3;
+    --grid:#e3e6ea; --text:#1f2328; --muted:#6a717b; --accent:#1f5fae; --accent2:#f29a1d;
+    --accent-soft:#1f5fae1f; --head:#f4f6f8; --head-sel:#d3e2f6; --hover:#0000000d; --press:#1f5fae26;
   }
   @media (prefers-color-scheme: dark){
-    :root{ --bg:#1e1e1e; --win:#242424; --hdr:#303030; --bar:#2a2a2a; --line:#3a3a3a;
-      --grid:#383838; --text:#f0f0f0; --muted:#9a9996; --head:#2d2d2d; --head-sel:#1f4a80;
-      --accent:#78aeed; --accent-soft:#78aeed33; --btn-hover:#ffffff14; }
+    :root{ --bg:#141619; --win:#1d2024; --title:#24282d; --ribbon:#2a2e34; --tabs:#24282d; --line:#3a3f46;
+      --grid:#33373d; --text:#e8eaed; --muted:#9aa1ab; --accent:#6ea8ef; --accent-soft:#6ea8ef2a;
+      --head:#262a2f; --head-sel:#24476f; --hover:#ffffff12; --press:#6ea8ef30; }
+    .tab.file,.pill.primary,.bs-nav,.bs-nav button{color:#0b1a2e!important}
   }
   *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--text);font:13px/1.3 Cantarell,"Noto Sans",system-ui,sans-serif;
-       display:flex;justify-content:center;padding:24px}
-  .window{width:min(1180px,100%);background:var(--win);border-radius:12px;overflow:hidden;
-          box-shadow:0 2px 14px #0003,0 0 0 1px #0000001a;display:flex;flex-direction:column;height:720px}
-  .row{display:flex;align-items:center;gap:4px}
-  button,.dd{background:transparent;border:0;color:inherit;font:inherit;border-radius:6px;padding:5px 8px;cursor:default;min-width:28px}
-  button:hover,.dd:hover{background:var(--btn-hover)}
-  button.on{background:var(--accent-soft);color:var(--accent)}
-  .dd{border:1px solid var(--line);display:inline-flex;gap:6px;align-items:center;padding:3px 8px}
-  .sep{width:1px;height:20px;background:var(--line);margin:0 4px}
-  .label{position:relative}
-  .tag{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:#e01b24;color:#fff;font-size:10px;font-weight:700;
-       border-radius:9px;padding:1px 6px;pointer-events:none;opacity:.85}
-  /* 1 header bar */
-  .header{background:var(--hdr);height:46px;padding:0 6px;justify-content:space-between;border-bottom:1px solid var(--line)}
-  .title{font-weight:700;text-align:center}.title small{display:block;font-weight:400;color:var(--muted);font-size:11px}
-  .wc{width:22px;height:22px;border-radius:50%;background:var(--btn-hover);display:inline-grid;place-items:center;font-size:11px;margin-left:6px}
-  /* 2 toolbar */
-  .toolbar{background:var(--bar);padding:5px 8px;border-bottom:1px solid var(--line);flex-wrap:wrap}
-  /* 3 formula bar */
-  .fbar{padding:5px 8px;gap:6px;border-bottom:1px solid var(--line)}
-  .namebox{width:110px}
-  input{background:var(--win);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:inherit}
-  input:focus{outline:2px solid var(--accent);outline-offset:-1px}
-  #formula{flex:1;font-family:"Source Code Pro",monospace}
-  .fx{font-style:italic;font-weight:700;color:var(--muted)}
-  /* 4-5 grid */
-  .gridwrap{flex:1;overflow:auto;position:relative}
+  body{margin:0;background:var(--bg);color:var(--text);font:13px/1.3 "Noto Sans","Segoe UI",system-ui,sans-serif;padding:20px;display:flex;justify-content:center}
+  .wrap{width:min(1500px,100%)}
+  .window{background:var(--win);border-radius:10px;overflow:hidden;box-shadow:0 4px 20px #0003,0 0 0 1px #0000001f;
+          display:flex;flex-direction:column;height:780px;position:relative}
+  svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  .big svg.i{width:30px;height:30px;stroke-width:1.4}
+  .b{fill:#3b82d6;stroke:#1f5fae}.r{fill:#e5484d;stroke:#b4232a}.g{fill:#30a46c;stroke:#18794e}.o{fill:#f5a524;stroke:#c27c0e}
+  .bs{stroke:#3b82d6}.rs{stroke:#e5484d}.gs{stroke:#30a46c}.os{stroke:#f5a524}
+  svg text{stroke:none;fill:currentColor;font-family:"Noto Sans",sans-serif;font-weight:700}
+  button{background:transparent;border:1px solid transparent;color:inherit;font:inherit;border-radius:5px;cursor:default}
+  button:hover{background:var(--hover);border-color:var(--line)}
+  button:active,button.on{background:var(--press)}
+
+  /* title bar */
+  .titlebar{height:40px;background:var(--title);display:flex;align-items:center;padding:0 8px;gap:2px}
+  .logo{width:26px;height:26px;margin:0 6px 0 2px}
+  .qa button{padding:4px 6px;display:inline-flex}
+  .doc{flex:1;text-align:center;font-weight:600}.doc span{color:var(--muted);font-weight:400}
+  .search{width:300px;display:flex;align-items:center;gap:6px;background:var(--win);border:1px solid var(--line);border-radius:6px;padding:4px 8px;color:var(--muted);margin-right:12px}
+  .wc button{width:34px;height:28px}
+
+  /* ribbon tabs */
+  .tabbar{display:flex;align-items:flex-end;gap:2px;background:var(--tabs);padding:0 10px}
+  .tab{padding:7px 13px 8px;font-size:14px;position:relative;border:0;border-radius:6px 6px 0 0}
+  .tab.on{background:var(--ribbon);font-weight:600}
+  .tab.on::after{content:"";position:absolute;left:30%;right:30%;bottom:3px;height:3px;border-radius:2px;background:var(--accent)}
+  .tab.file{background:var(--accent);color:#fff;border-radius:6px;margin:4px 6px 4px 0;padding:4px 14px}
+  .tabbar .spacer{flex:1}
+  .pill{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border:1px solid var(--line)!important;margin-bottom:5px;border-radius:6px}
+  .pill.primary{background:var(--accent);color:#fff;border-color:var(--accent)!important}
+
+  /* ribbon */
+  .ribbon{background:var(--ribbon);margin:0 8px;border-radius:8px;box-shadow:0 1px 3px #0000001f;display:flex;height:104px;
+          padding:6px 4px 0;overflow-x:auto;position:relative}
+  .ribbon.collapsed{display:none}
+  .group{display:flex;flex-direction:column;padding:0 6px;border-right:1px solid var(--line);margin:0 0 6px}
+  .group:last-of-type{border-right:0}
+  .gbody{flex:1;display:flex;gap:2px;align-items:stretch}
+  .glabel{text-align:center;font-size:11.5px;color:var(--muted);padding-top:2px;white-space:nowrap}
+  .big{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:3px;padding:4px 6px;min-width:52px;font-size:12px;text-align:center;line-height:1.15;white-space:pre-line}
+  .col{display:flex;flex-direction:column;justify-content:space-around;gap:1px}
+  .row{display:flex;align-items:center;gap:1px}
+  .sm{display:inline-flex;align-items:center;gap:5px;padding:2px 5px;height:26px;white-space:nowrap}
+  .dd{font-size:9px;color:var(--muted);margin-left:-1px}
+  .sel{display:inline-flex;justify-content:space-between;align-items:center;border:1px solid var(--line);border-radius:5px;height:26px;padding:0 6px;background:var(--win);margin-right:3px}
+  .chk{display:flex;align-items:center;gap:6px;height:24px;padding:0 6px;white-space:nowrap}
+  .chk input{accent-color:var(--accent);margin:0}
+  .collapse{position:absolute;right:8px;bottom:4px;padding:2px 6px}
+  .glyph{font-weight:700;font-size:15px;width:18px;text-align:center}
+  .cbar{display:flex;flex-direction:column;align-items:center;line-height:1}.cbar i{display:block;width:16px;height:4px;margin-top:1px;border-radius:1px}
+
+  /* formula bar */
+  .fbar{display:flex;align-items:center;gap:6px;padding:8px 10px 6px}
+  input.t{background:var(--win);color:var(--text);border:1px solid var(--line);border-radius:5px;padding:5px 8px;font:inherit}
+  input.t:focus{outline:2px solid var(--accent);outline-offset:-1px}
+  #namebox{width:110px}#formula{flex:1;font-family:"Source Code Pro","Cascadia Mono",monospace}
+  .fbtn{padding:3px 7px;color:var(--muted)}.fx{font-style:italic;font-weight:700;font-family:serif;font-size:15px}
+
+  /* grid */
+  .gridwrap{flex:1;overflow:auto;border-top:1px solid var(--line)}
   table{border-collapse:separate;border-spacing:0;table-layout:fixed}
-  th,td{border-right:1px solid var(--grid);border-bottom:1px solid var(--grid);height:24px;padding:0 6px;white-space:nowrap;overflow:hidden}
+  th,td{border-right:1px solid var(--grid);border-bottom:1px solid var(--grid);height:23px;padding:0 6px;white-space:nowrap;overflow:hidden}
   th{background:var(--head);color:var(--muted);font-weight:400;position:sticky;z-index:1}
-  thead th{top:0;width:96px;text-align:center}
-  tbody th{left:0;width:46px;text-align:center}
-  thead th.corner{left:0;z-index:2;width:46px}
-  th.sel{background:var(--head-sel);color:var(--text);font-weight:700}
-  td{width:96px;cursor:cell}
+  thead th{top:0;width:90px;text-align:center}
+  tbody th{left:0;width:44px;text-align:center}
+  thead th.corner{left:0;z-index:2;width:44px}
+  th.hsel{background:var(--head-sel);color:var(--accent);font-weight:700;box-shadow:inset 0 -2px 0 var(--accent)}
+  tbody th.hsel{box-shadow:inset -2px 0 0 var(--accent)}
+  td{width:90px;cursor:cell}
   td.num{text-align:right;font-variant-numeric:tabular-nums}
-  td.b{font-weight:700}
+  td.bold{font-weight:700} td.hdr{background:#1f5fae14}
   td.inrange{background:var(--accent-soft)}
   td.active{outline:2px solid var(--accent);outline-offset:-2px;position:relative}
-  td.active::after{content:"";position:absolute;right:-1px;bottom:-1px;width:6px;height:6px;background:var(--accent);border:1px solid var(--win)}
-  /* 6 tabs */
-  .tabs{border-top:1px solid var(--line);background:var(--bar);padding:3px 6px;gap:2px}
-  .tab{padding:4px 14px;border-radius:6px}
-  .tab.on{background:var(--win);box-shadow:inset 0 -2px 0 var(--accent);font-weight:700}
-  /* 7 status */
-  .status{border-top:1px solid var(--line);padding:4px 12px;color:var(--muted);justify-content:space-between;font-size:12px}
+  td.active::after{content:"";position:absolute;right:-1px;bottom:-1px;width:7px;height:7px;background:var(--accent);border:1px solid var(--win)}
+
+  /* sheet tabs & status */
+  .sheets{display:flex;align-items:center;gap:2px;border-top:1px solid var(--line);background:var(--tabs);padding:2px 8px;height:34px}
+  .sheet{padding:4px 16px;border-radius:0 0 6px 6px;border:0}
+  .sheet.on{background:var(--win);color:var(--accent);font-weight:600;box-shadow:inset 0 2px 0 var(--accent)}
+  .status{display:flex;align-items:center;justify-content:space-between;padding:3px 12px;font-size:12px;color:var(--muted);background:var(--tabs);border-top:1px solid var(--line)}
   .status b{color:var(--text);font-weight:600}
-  input[type=range]{width:110px;padding:0;accent-color:var(--accent)}
-  .legend{max-width:1180px;margin:16px auto 0;color:var(--muted)}
-  .wrap{display:flex;flex-direction:column;width:min(1180px,100%)}
-  label.toggle{user-select:none;margin-bottom:10px;color:var(--muted)}
+  input[type=range]{width:110px;accent-color:var(--accent)}
+
+  /* File (backstage) view */
+  .backstage{position:absolute;inset:40px 0 0 0;background:var(--win);display:none;z-index:5}
+  .backstage.open{display:flex}
+  .bs-nav{width:220px;background:var(--accent);color:#fff;padding:12px 0;display:flex;flex-direction:column}
+  .bs-nav button{color:#fff;text-align:left;padding:10px 22px;border-radius:0;border:0;font-size:14px;display:flex;gap:10px;align-items:center}
+  .bs-nav button:hover{background:#ffffff22}.bs-nav .sep{border-top:1px solid #ffffff44;margin:8px 0}
+  .bs-main{flex:1;padding:28px 40px;overflow:auto}
+  .bs-main h1{font-weight:400;font-size:28px;margin:0 0 18px}
+  .tiles{display:flex;gap:16px;flex-wrap:wrap}
+  .tile{width:150px;text-align:center;font-size:12.5px}.tile div{height:110px;border:1px solid var(--line);border-radius:6px;margin-bottom:6px;display:grid;place-items:center;background:var(--head);font-size:34px}
+  .recent{margin-top:26px;border-collapse:collapse;width:100%}.recent td{border:0;border-bottom:1px solid var(--line);height:36px;width:auto}
+  .note{color:var(--muted);margin:12px 2px}
+  label.toggle{color:var(--muted);user-select:none}
 </style>
 </head>
 <body>
 <div class="wrap">
-<label class="toggle"><input type="checkbox" id="showTags"> Show part numbers (match docs/DESIGN.md §2.2)</label>
-<div class="window">
+<div class="window" id="win">
 
-  <!-- 1. Header bar -->
-  <div class="row header label">
-    <div class="row">
-      <button title="Main menu">☰</button>
-      <button title="Open (Ctrl+O)">📂</button>
-      <button title="Save (Ctrl+S)">💾</button>
-      <span class="sep"></span>
-      <button title="Undo (Ctrl+Z)">↶</button>
-      <button title="Redo (Ctrl+Shift+Z)">↷</button>
-    </div>
-    <div class="title">Budget 2027.dfp<small>Door for Penguin</small></div>
-    <div class="row">
-      <button title="Find (Ctrl+F)">🔍</button>
-      <button title="More">⋮</button>
-      <span class="wc">—</span><span class="wc">✕</span>
-    </div>
-    <span class="tag">1</span>
+  <!-- Title bar: logo, quick access, document name, search, window controls -->
+  <div class="titlebar">
+    <svg class="logo" viewBox="0 0 32 32" aria-label="Door for Penguin logo">
+      <rect x="5" y="3" width="22" height="27" rx="3" fill="#1f5fae"/>
+      <rect x="8" y="6" width="16" height="24" rx="8" fill="#fff"/>
+      <ellipse cx="16" cy="20" rx="6" ry="8" fill="#1d2228"/>
+      <ellipse cx="16" cy="22" rx="3.6" ry="5.6" fill="#fff"/>
+      <circle cx="14" cy="15" r="1" fill="#fff"/><circle cx="18" cy="15" r="1" fill="#fff"/>
+      <path d="M14.6 17.2h2.8L16 19z" fill="#f29a1d"/>
+    </svg>
+    <span class="qa" id="qa"></span>
+    <div class="doc">Budget 2027.dfp <span>— Saved</span></div>
+    <div class="search" id="searchbox"></div>
+    <span class="wc"><button>—</button><button>▢</button><button>✕</button></span>
   </div>
 
-  <!-- 2. Toolbar -->
-  <div class="row toolbar label">
-    <span class="dd">Cantarell ▾</span><span class="dd">11 ▾</span>
-    <span class="sep"></span>
-    <button id="bBold" title="Bold (Ctrl+B)"><b>B</b></button>
-    <button title="Italic (Ctrl+I)"><i>I</i></button>
-    <button title="Underline (Ctrl+U)"><u>U</u></button>
-    <button title="Strikethrough"><s>S</s></button>
-    <span class="sep"></span>
-    <button title="Align left">⫷</button><button title="Center">≡</button><button title="Align right">⫸</button>
-    <span class="sep"></span>
-    <button title="Text color"><span style="border-bottom:3px solid #e01b24">A</span></button>
-    <button title="Fill color"><span style="border-bottom:3px solid #f6d32d">▇</span></button>
-    <button title="Borders">⊞</button><button title="Merge cells">⊟</button>
-    <span class="sep"></span>
-    <button title="Currency">฿</button><button title="Percent">%</button>
-    <button title="More decimals">.00</button><button title="Fewer decimals">.0</button>
-    <span class="sep"></span>
-    <button title="AutoSum (Alt+=)">Σ ▾</button><button title="Insert chart">📊</button><button title="Filter">⏷</button>
-    <span class="tag">2</span>
+  <!-- Ribbon tabs -->
+  <div class="tabbar" id="tabbar"></div>
+
+  <!-- Ribbon body -->
+  <div class="ribbon" id="ribbon"></div>
+
+  <!-- Formula bar -->
+  <div class="fbar">
+    <input class="t" id="namebox" value="B5" title="Name box: type a cell to jump">
+    <button class="fbtn" title="Cancel">✕</button><button class="fbtn" title="Enter">✓</button>
+    <button class="fbtn fx" title="Insert function">fx</button>
+    <input class="t" id="formula" value="=SUM(B2:B4)">
   </div>
 
-  <!-- 3. Formula bar -->
-  <div class="row fbar label">
-    <input class="namebox" id="namebox" value="B5" title="Name box: type a cell to jump">
-    <button class="fx" title="Insert function">fx</button>
-    <input id="formula" value="=SUM(B2:B4)">
-    <span class="tag">3</span>
+  <!-- Grid -->
+  <div class="gridwrap"><table id="grid"></table></div>
+
+  <!-- Sheet tabs -->
+  <div class="sheets">
+    <button title="Previous sheet">‹</button><button title="Next sheet">›</button>
+    <button class="sheet on">Budget</button><button class="sheet">Savings</button><button class="sheet">Notes</button>
+    <button title="New sheet" style="padding:2px 9px;font-size:16px">⊕</button>
   </div>
 
-  <!-- 4 + 5. Grid -->
-  <div class="gridwrap label" id="gw">
-    <table id="grid"></table>
-    <span class="tag" style="top:12px;transform:none;right:20px">4·5</span>
-  </div>
-
-  <!-- 6. Sheet tabs -->
-  <div class="row tabs label">
-    <button title="Previous sheet">◀</button><button title="Next sheet">▶</button>
-    <span class="sep"></span>
-    <span class="tab on">Budget</span><span class="tab">Savings</span><span class="tab">Notes</span>
-    <button title="Add sheet">＋</button>
-    <span class="tag">6</span>
-  </div>
-
-  <!-- 7. Status bar -->
-  <div class="row status label">
+  <!-- Status bar -->
+  <div class="status">
     <span id="mode">Ready</span>
     <span id="stats"></span>
-    <span class="row">− <input type="range" min="50" max="200" value="100" id="zoom"> + <b id="zv">100%</b></span>
-    <span class="tag" style="right:200px">7</span>
+    <span style="display:flex;align-items:center;gap:6px">▦ ▤ ▥ &nbsp; − <input type="range" min="50" max="200" value="100" id="zoom"> + <b id="zv">100%</b></span>
+  </div>
+
+  <!-- File view -->
+  <div class="backstage" id="backstage">
+    <div class="bs-nav" id="bsnav"></div>
+    <div class="bs-main">
+      <h1>Good afternoon</h1>
+      <div class="tiles">
+        <div class="tile"><div style="font-size:30px;color:var(--accent)">＋</div>Blank workbook</div>
+        <div class="tile"><div>📊</div>Monthly budget</div>
+        <div class="tile"><div>🗓️</div>Timetable</div>
+        <div class="tile"><div>🧾</div>Invoice</div>
+        <div class="tile"><div>✅</div>To-do list</div>
+      </div>
+      <table class="recent">
+        <tr><td><b>Name</b></td><td><b>Folder</b></td><td><b>Modified</b></td></tr>
+        <tr><td>Budget 2027.dfp</td><td>~/Documents</td><td>Today, 14:02</td></tr>
+        <tr><td>Grades M6.xlsx</td><td>~/School</td><td>Yesterday</td></tr>
+        <tr><td>Club members.csv</td><td>~/Downloads</td><td>3 Dec 2026</td></tr>
+      </table>
+    </div>
   </div>
 </div>
-<p class="legend">Static mockup for step 1. Click a cell or drag over cells to see the name box, formula bar and status bar update.
-The real app will be built with Rust + GTK 4 + libadwaita and will follow the system light/dark theme the same way this page does.</p>
+<p class="note">Interactive mockup, step 1. Click the ribbon tabs (double-click one to collapse the ribbon), click <b>File</b> for the start view, and click or drag over cells.
+Icons and colors are drawn just for Door for Penguin.</p>
 </div>
 
 <script>
-const COLS=12, ROWS=30, L=i=>String.fromCharCode(65+i);
+/* ---------- Icon set (original, 24×24 line icons) ---------- */
+const T=(s,size=11,y=16,cls="")=>`<text x="12" y="${y}" text-anchor="middle" font-size="${size}" class="${cls}">${s}</text>`;
+const GRID='<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 9.5h18M3 15h18M9 4v16M15 4v16"/>';
+const I={
+ save:'<path d="M5 3h11l4 4v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M8 3v5h7V3M7 21v-7h10v7"/>',
+ undo:'<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+ redo:'<path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>',
+ search:'<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.4-4.4"/>',
+ paste:'<rect x="4" y="4" width="14" height="17" rx="2" class="o"/><rect x="8" y="2" width="6" height="4" rx="1" fill="var(--ribbon)"/><rect x="10" y="10" width="10" height="12" rx="1.5" fill="var(--ribbon)"/><path d="M12.5 14h5M12.5 17h5"/>',
+ cut:'<circle cx="6" cy="18" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8.2 16 19 4M15.8 16 5 4"/>',
+ copy:'<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h3"/>',
+ painter:'<rect x="3" y="3" width="15" height="6" rx="1.5" class="o"/><path d="M18 6h2.5v5.5H12v3"/><rect x="10" y="14.5" width="4" height="7" rx="1"/>',
+ grow:T("A",15,19)+'<path d="m17 7 2.5-3L22 7" class="bs"/>',
+ shrink:T("A",12,19)+'<path d="m17 4 2.5 3L22 4" class="bs"/>',
+ border:'<rect x="4" y="4" width="16" height="16"/><path d="M4 12h16M12 4v16" stroke-dasharray="2 2.2"/>',
+ fill:'<path d="m4 11 7-7 7 7-7 7z"/><path d="M8 11h10" /><path d="M20 14.5s1.8 2.4 1.8 3.7a1.8 1.8 0 0 1-3.6 0c0-1.3 1.8-3.7 1.8-3.7z" class="o"/>',
+ vtop:'<path d="M4 4h16M12 20V8m-4 4 4-4 4 4"/>', vmid:'<path d="M4 12h16M12 3v6m-3-3 3 3 3-3M12 21v-6m-3 3 3-3 3 3"/>', vbot:'<path d="M4 20h16M12 4v12m-4-4 4 4 4-4"/>',
+ al:'<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>', ac:'<path d="M4 6h16M7 10h10M4 14h16M7 18h10"/>', ar:'<path d="M4 6h16M10 10h10M4 14h16M10 18h10"/>',
+ inddec:'<path d="M10 6h10M10 10h10M10 14h10M4 18h16M7 9l-3 3 3 3"/>', indinc:'<path d="M10 6h10M10 10h10M10 14h10M4 18h16M4 9l3 3-3 3"/>',
+ orient:T("ab",9,15)+'<path d="M5 20 19 6" class="bs"/>',
+ wrap:'<path d="M3 6h18M3 12h14.5a3.5 3.5 0 0 1 0 7H13m0 0 2.2-2.2M13 19l2.2 2.2M3 18h6"/>',
+ merge:'<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M8 12h8m-2.2-2.4L16 12l-2.2 2.4M10.2 9.6 8 12l2.2 2.4" class="bs"/>',
+ pct:'<path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.6"/><circle cx="17" cy="17" r="2.6"/>',
+ comma:T("000",8.5,15), decinc:T(".00",8.5,11)+'<path d="M6 18h11m-2.5-2.5L17 18l-2.5 2.5" class="bs"/>', decdec:T(".0",9,11)+'<path d="M18 18H7m2.5-2.5L7 18l2.5 2.5" class="bs"/>',
+ baht:T("฿",15,18),
+ cond:GRID.replace('<path','<rect x="9.8" y="10.3" width="4.4" height="4" class="r" stroke="none"/><rect x="15.8" y="15.8" width="4.4" height="3.6" class="g" stroke="none"/><path'),
+ table:'<rect x="3" y="4" width="18" height="5.5" rx="1.5" class="b"/>'+GRID,
+ styles:'<rect x="3" y="4" width="8" height="6" rx="1" class="o"/><rect x="13" y="4" width="8" height="6" rx="1" class="b"/><rect x="3" y="14" width="8" height="6" rx="1" class="g"/><rect x="13" y="14" width="8" height="6" rx="1"/>',
+ ins:GRID.replace('M15 4v16','M15 4v5.5')+'<circle cx="18" cy="17.5" r="4.5" class="g"/><path d="M18 15.3v4.4M15.8 17.5h4.4" stroke="#fff"/>',
+ del:GRID.replace('M15 4v16','M15 4v5.5')+'<circle cx="18" cy="17.5" r="4.5" class="r"/><path d="m16.4 15.9 3.2 3.2m0-3.2-3.2 3.2" stroke="#fff"/>',
+ fmt:GRID.replace('M15 4v16','M15 4v5.5')+'<path d="m14 21 1-3.5 5.5-5.5 2.5 2.5-5.5 5.5z" class="b"/>',
+ sum:T("Σ",17,18), filldown:'<rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M12 7v9m-3.5-3.5L12 16l3.5-3.5" class="bs"/>',
+ clear:'<path d="M20 20H9l-5-5 9.5-9.5 7 7L14 19" /><path d="m8.5 10.5 7 7" class="rs"/>',
+ sort:'<path d="M7 4v16m-3.5-3.5L7 20l3.5-3.5"/>'+`<text x="17" y="10" text-anchor="middle" font-size="8">A</text><text x="17" y="20" text-anchor="middle" font-size="8">Z</text>`,
+ sortza:'<path d="M7 4v16m-3.5-3.5L7 20l3.5-3.5"/>'+`<text x="17" y="10" text-anchor="middle" font-size="8">Z</text><text x="17" y="20" text-anchor="middle" font-size="8">A</text>`,
+ filter:'<path d="M3 4h18l-7 8.5V20l-4-2v-5.5z" class="b"/>',
+ find:'<circle cx="10" cy="10" r="6.5"/><path d="m20.5 20.5-5.6-5.6"/>',
+ pic:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.8" class="o"/><path d="m3 17 5.5-5 4 3.5 3-2.5L21 17" class="gs"/>',
+ shapes:'<circle cx="8" cy="8" r="5" class="b"/><rect x="11" y="11" width="10" height="10" rx="1" class="o"/>',
+ colchart:'<path d="M4 20h17"/><rect x="5.5" y="11" width="3.5" height="9" class="b"/><rect x="10.5" y="6" width="3.5" height="14" class="o"/><rect x="15.5" y="13" width="3.5" height="7" class="g"/>',
+ linechart:'<path d="M4 4v16h17"/><path d="m6 16 4.5-5 4 3L20 7" class="bs"/>',
+ pie:'<path d="M12 3a9 9 0 1 0 9 9h-9z" class="b"/><path d="M14.5 2.5v7h7a7 7 0 0 0-7-7z" class="o"/>',
+ recchart:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 17v-4M12 17V8M17 17v-6" class="bs"/><path d="m17.5 3.5.6 1.3 1.4.2-1 1 .2 1.4-1.2-.7-1.3.7.3-1.4-1-1 1.4-.2z" class="o"/>',
+ link:'<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>',
+ textbox:'<rect x="3" y="4" width="18" height="16" rx="1.5" stroke-dasharray="3 2"/>'+T("A",10,16),
+ hf:'<rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M8 6.5h8M8 17.5h8" class="bs"/>',
+ eq:T("π",16,18), sym:T("Ω",15,18),
+ comment:'<path d="M4 5h16v11H10l-4 4v-4H4z"/>',
+ fx:'<text x="12" y="17" text-anchor="middle" font-size="14" font-style="italic" font-family="serif">fx</text>',
+ star:'<path d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17l-5.4 2.8 1.1-6.1-4.5-4.3 6.1-.8z"/>',
+ money:'<rect x="3" y="6" width="18" height="12" rx="1.5" class="g"/><circle cx="12" cy="12" r="2.6" fill="var(--ribbon)"/>',
+ logic:'<path d="M5 12h4l3-6h7M12 6l3 12h4" />', textf:T("A",11,15)+'<path d="M5 19h14" class="bs"/>',
+ clock:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/>', lookup:'<rect x="3" y="4" width="11" height="14" rx="1"/><path d="M3 9h11M3 13.5h11"/><circle cx="16.5" cy="15.5" r="3.5" class="bs"/><path d="m19 18 2.5 2.5"/>',
+ math:'<path d="M5 7h5M7.5 4.5v5M14 7h5M5 16.5l4 4m0-4-4 4M14 16h5M14 19.5h5"/>',
+ names:'<path d="M3 12V5a1 1 0 0 1 1-1h7l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.4"/>',
+ calc:'<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/>', options:'<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
+ trace:'<circle cx="5" cy="6" r="2" class="b"/><circle cx="19" cy="18" r="2" class="b"/><path d="M7 6.5c6 1 8 5 10.5 10" class="bs"/>',
+ csv:'<path d="M6 2.5h9l4 4V21H6z"/><path d="M15 2.5v4h4"/>'+T("CSV",5.5,17), file:'<path d="M6 2.5h9l4 4V21H6z"/><path d="M15 2.5v4h4M9 12h7M9 15.5h7"/>',
+ web:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>', refresh:'<path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 13a8 8 0 0 0 14.5 4.5L20 16"/><path d="M4 3.5V8h4.5M20 20.5V16h-4.5"/>',
+ t2c:'<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M12 4v16" class="bs"/><path d="M6 9h3M6 13h3M15 9h3M15 13h3"/>',
+ dedupe:GRID+'<path d="m15 16 2 2 4-4" class="gs" stroke-width="2.2"/>', valid:'<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="m8 12 3 3 5-6" class="gs" stroke-width="2.2"/>',
+ group:'<path d="M5 4H3v16h2M19 4h2v16h-2M8 9h8M8 15h8"/>',
+ margins:'<rect x="5" y="3" width="14" height="18" rx="1"/><rect x="8" y="6" width="8" height="12" stroke-dasharray="2 1.8" class="bs"/>',
+ orientp:'<rect x="4" y="5" width="16" height="12" rx="1"/><path d="M8 21h8"/>', size:'<rect x="6" y="3" width="12" height="18" rx="1"/><path d="M3 6v12M21 6v12" class="bs"/>',
+ printarea:'<path d="M7 8V3h10v5"/><rect x="3" y="8" width="18" height="9" rx="1.5"/><path d="M7 14h10v7H7z"/>', theme:'<circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r="1.6" class="r"/><circle cx="12" cy="7" r="1.6" class="o"/><circle cx="16" cy="10" r="1.6" class="g"/><circle cx="15" cy="15" r="1.6" class="b"/>',
+ spell:T("ABC",7,11)+'<path d="m8 16 3 3 6-6" class="gs" stroke-width="2.2"/>', thes:'<path d="M4 4h6a3 3 0 0 1 3 3v13a2.5 2.5 0 0 0-2.5-2.5H4zM20 4h-6a3 3 0 0 0-3 3"/><path d="M20 4v13.5h-6"/>',
+ lock:'<rect x="5" y="10.5" width="14" height="10" rx="1.5" class="o"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/>', share:'<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.6M8.2 13.2l7.6 4.6"/>',
+ normal:GRID, pagebreak:'<rect x="4" y="3" width="16" height="18" rx="1"/><path d="M4 12h16" stroke-dasharray="2.5 2" class="bs"/>', pagelay:'<rect x="5" y="3" width="14" height="18" rx="1"/><path d="M8 7h8M8 10h8M8 13h5"/>',
+ zoom:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.6-4.6M8 10.5h5M10.5 8v5"/>', z100:T("100",8.5,15), zsel:'<rect x="3" y="3" width="18" height="18" stroke-dasharray="3 2"/><rect x="8" y="8" width="8" height="8" class="b"/>',
+ freeze:'<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 9.5h18M9 4v16" class="bs" stroke-width="2.4"/>', split:'<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M12 4v16M3 12h18"/>',
+ newwin:'<rect x="3" y="7" width="13" height="13" rx="1.5"/><path d="M8 7V4h13v13h-5"/>', chevron:'<path d="m6 15 6-6 6 6"/>',
+ home:'<path d="M3 11 12 4l9 7v9H5v-9"/>', open:'<path d="M3 6a1 1 0 0 1 1-1h5l2 2h8a1 1 0 0 1 1 1v3H3z"/><path d="M3 11h18l-2 9H5z"/>', print:'<path d="M7 8V3h10v5"/><rect x="3" y="8" width="18" height="9" rx="1.5"/><path d="M7 14h10v7H7z"/>',
+ export:'<path d="M12 15V3m-4 4 4-4 4 4M4 14v6h16v-6"/>', back:'<circle cx="12" cy="12" r="9"/><path d="m13 8-4 4 4 4"/>', info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.1"/>',
+ newdoc:'<path d="M6 2.5h9l4 4V21H6z"/><path d="M15 2.5v4h4M12.5 10.5v6M9.5 13.5h6"/>', saveas:'<path d="M5 3h11l4 4v6M13 21H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="m15 20 1-3 4.5-4.5 2 2L18 19z" class="b"/>',
+};
+const svg=(n,cls="i")=>`<svg class="${cls}" viewBox="0 0 24 24">${I[n]||""}</svg>`;
+
+/* ---------- Ribbon definition ---------- */
+// item kinds: big | sm (small, optional label) | col (stack of rows) | row | sel (dropdown box) | chk (checkbox) | g (text glyph)
+const big=(icon,label,dd)=>({k:"big",icon,label,dd});
+const sm=(icon,label,dd,tip)=>({k:"sm",icon,label,dd,tip});
+const col=(...rows)=>({k:"col",rows});
+const row=(...items)=>({k:"row",items});
+const sel=(text,w)=>({k:"sel",text,w});
+const chk=(label,on=true)=>({k:"chk",label,on});
+const g=(html,tip,dd)=>({k:"g",html,tip,dd});
+
+const RIBBON={
+ Home:[
+  ["Clipboard",[big("paste","Paste",1),col(sm("cut",0,0,"Cut"),sm("copy",0,1,"Copy"),sm("painter",0,0,"Format painter"))]],
+  ["Font",[col(row(sel("Noto Sans",150),sel("11",54),sm("grow",0,0,"Bigger"),sm("shrink",0,0,"Smaller")),
+               row(g("<b>B</b>","Bold"),g("<i style='font-family:serif'>I</i>","Italic"),g("<u>U</u>","Underline"),g("<span style='text-decoration:underline double'>D</span>","Double underline"),g("<s>ab</s>","Strikethrough"),
+                   sm("border",0,1,"Borders"),g("<span class='cbar'>"+svg("fill")+"<i style='background:#f5d90a'></i></span>","Fill colour",1),g("<span class='cbar'><b style='font-size:14px'>A</b><i style='background:#e5484d'></i></span>","Font colour",1)))]],
+  ["Alignment",[col(row(sm("vtop",0,0,"Top"),sm("vmid",0,0,"Middle"),sm("vbot",0,0,"Bottom")),row(sm("al",0,0,"Left"),sm("ac",0,0,"Centre"),sm("ar",0,0,"Right")),row(sm("inddec",0,0,"Decrease indent"),sm("indinc",0,0,"Increase indent"),sm("orient",0,1,"Orientation"))),
+                col(sm("wrap","Wrap Text"),sm("merge","Merge & Centre",1))]],
+  ["Number",[col(row(sel("General",150)),row(sm("baht",0,1,"Currency"),sm("pct",0,0,"Percent"),sm("comma",0,0,"Thousands separator"),sm("decinc",0,0,"More decimals"),sm("decdec",0,0,"Fewer decimals")))]],
+  ["Styles",[big("cond","Conditional\nFormatting",1),big("table","Format as\nTable",1),big("styles","Cell\nStyles",1)]],
+  ["Cells",[big("ins","Insert",1),big("del","Delete",1),big("fmt","Format",1)]],
+  ["Editing",[col(sm("sum","AutoSum",1),sm("filldown","Fill",1),sm("clear","Clear",1)),big("sort","Sort &\nFilter",1),big("find","Find &\nSelect",1)]],
+ ],
+ Insert:[
+  ["Tables",[big("table","Table"),big("recchart","Suggested\nCharts")]],
+  ["Illustrations",[big("pic","Pictures",1),big("shapes","Shapes",1)]],
+  ["Charts",[big("colchart","Column",1),big("linechart","Line",1),big("pie","Pie",1)]],
+  ["Links",[big("link","Link")]],
+  ["Comments",[big("comment","Comment")]],
+  ["Text",[big("textbox","Text\nBox"),big("hf","Header &\nFooter")]],
+  ["Symbols",[big("eq","Equation",1),big("sym","Symbol")]],
+ ],
+ "Page Layout":[
+  ["Themes",[big("theme","Themes",1)]],
+  ["Page Setup",[big("margins","Margins",1),big("orientp","Orientation",1),big("size","Size",1),big("printarea","Print\nArea",1)]],
+  ["Sheet Options",[col(chk("View gridlines"),chk("Print gridlines",false),chk("Print headings",false))]],
+ ],
+ Formulas:[
+  ["Function Library",[big("fx","Insert\nFunction"),big("sum","AutoSum",1),big("star","Recently\nUsed",1),big("money","Financial",1),big("logic","Logical",1),big("textf","Text",1),big("clock","Date &\nTime",1),big("lookup","Lookup &\nReference",1),big("math","Math &\nTrig",1)]],
+  ["Defined Names",[big("names","Name\nManager"),col(sm("names","Define Name",1),sm("fx","Use in Formula",1),sm("zsel","Create from Selection"))]],
+  ["Formula Auditing",[col(sm("trace","Trace Precedents"),sm("trace","Trace Dependents"),sm("fx","Show Formulas"))]],
+  ["Calculation",[big("options","Calculation\nOptions",1),col(sm("calc","Calculate Now"),sm("calc","Calculate Sheet"))]],
+ ],
+ Data:[
+  ["Get Data",[big("file","Get\nData",1),col(sm("csv","From Text/CSV"),sm("web","From Web"),sm("table","From Table"))]],
+  ["Queries",[big("refresh","Refresh\nAll",1)]],
+  ["Sort & Filter",[col(sm("sort",0,0,"Sort A to Z"),sm("sortza",0,0,"Sort Z to A")),big("sort","Sort"),big("filter","Filter")]],
+  ["Data Tools",[big("t2c","Text to\nColumns"),col(sm("dedupe","Remove Duplicates"),sm("valid","Data Validation",1),sm("filldown","Flash Fill"))]],
+  ["Outline",[big("group","Group",1),big("group","Ungroup",1)]],
+ ],
+ Review:[
+  ["Proofing",[big("spell","Spelling"),big("thes","Thesaurus")]],
+  ["Comments",[big("comment","New\nComment"),col(sm("del","Delete"),sm("back","Previous"),sm("redo","Next"))]],
+  ["Protect",[big("lock","Protect\nSheet"),big("lock","Protect\nWorkbook"),big("share","Share\nWorkbook")]],
+ ],
+ View:[
+  ["Workbook Views",[big("normal","Normal"),big("pagebreak","Page Break\nPreview"),big("pagelay","Page\nLayout")]],
+  ["Show",[col(chk("Gridlines"),chk("Formula Bar"),chk("Headings"))]],
+  ["Zoom",[big("zoom","Zoom"),big("z100","100%"),big("zsel","Zoom to\nSelection")]],
+  ["Window",[big("newwin","New\nWindow"),big("freeze","Freeze\nPanes",1),col(sm("split","Split"),sm("group","Hide"),sm("group","Unhide"))]],
+ ],
+ Help:[
+  ["Help",[big("info","Help"),big("comment","Feedback"),big("star","What's\nNew")]],
+  ["Learn",[big("fx","Function\nGuide"),big("pagelay","Keyboard\nShortcuts")]],
+ ],
+};
+
+/* ---------- Render ribbon ---------- */
+const DD='<span class="dd">▾</span>';
+function item(it){
+  switch(it.k){
+   case "big": return `<button class="big" title="${it.label.replace("\n"," ")}">${svg(it.icon)}<span>${it.label}${it.dd?" "+DD:""}</span></button>`;
+   case "sm":  return `<button class="sm" title="${it.tip||it.label}">${svg(it.icon)}${it.label?`<span>${it.label}</span>`:""}${it.dd?DD:""}</button>`;
+   case "g":   return `<button class="sm" title="${it.tip}"><span class="glyph">${it.html}</span>${it.dd?DD:""}</button>`;
+   case "sel": return `<span class="sel" style="width:${it.w}px"><span>${it.text}</span>${DD}</span>`;
+   case "chk": return `<label class="chk"><input type="checkbox" ${it.on?"checked":""}>${it.label}</label>`;
+   case "row": return `<div class="row">${it.items.map(item).join("")}</div>`;
+   case "col": return `<div class="col">${it.rows.map(item).join("")}</div>`;
+  }
+}
+const ribbon=document.getElementById("ribbon"), tabbar=document.getElementById("tabbar");
+function showTab(name){
+  ribbon.innerHTML=RIBBON[name].map(([label,items])=>`<div class="group"><div class="gbody">${items.map(item).join("")}</div><div class="glabel">${label}</div></div>`).join("")
+    +`<button class="collapse" title="Collapse the ribbon (Ctrl+F1)" onclick="ribbon.classList.add('collapsed')">${svg("chevron")}</button>`;
+  tabbar.querySelectorAll(".tab").forEach(t=>t.classList.toggle("on",t.dataset.t===name));
+}
+tabbar.innerHTML=`<button class="tab file" id="fileBtn">File</button>`
+  +Object.keys(RIBBON).map(t=>`<button class="tab" data-t="${t}">${t}</button>`).join("")
+  +`<span class="spacer"></span><button class="pill">${svg("comment")}Comments</button>&nbsp;<button class="pill primary">${svg("share")}Share</button>`;
+tabbar.addEventListener("click",e=>{const t=e.target.closest(".tab[data-t]");if(t){ribbon.classList.remove("collapsed");showTab(t.dataset.t);}});
+tabbar.addEventListener("dblclick",e=>{if(e.target.closest(".tab[data-t]"))ribbon.classList.toggle("collapsed");});
+addEventListener("keydown",e=>{if(e.ctrlKey&&e.key==="F1"){e.preventDefault();ribbon.classList.toggle("collapsed");}});
+showTab("Home");
+
+document.getElementById("qa").innerHTML=[["save","Save (Ctrl+S)"],["undo","Undo (Ctrl+Z)"],["redo","Redo (Ctrl+Y)"]].map(([i,t])=>`<button title="${t}">${svg(i)}</button>`).join("")+`<button title="Customise quick access">${DD}</button>`;
+document.getElementById("searchbox").innerHTML=svg("search")+"Search commands and cells (Alt+Q)";
+
+/* ---------- File view ---------- */
+const bs=document.getElementById("backstage");
+document.getElementById("bsnav").innerHTML=[["back","Back"],0,["home","Home"],["newdoc","New"],["open","Open"],0,["save","Save"],["saveas","Save As"],["print","Print"],["export","Export"],["share","Share"],0,["info","Info"],["options","Options"]]
+  .map(x=>x?`<button data-a="${x[1]}">${svg(x[0])}${x[1]}</button>`:'<div class="sep"></div>').join("");
+document.getElementById("fileBtn").onclick=()=>bs.classList.add("open");
+document.getElementById("bsnav").addEventListener("click",e=>{const b=e.target.closest("button");if(b&&b.dataset.a==="Back")bs.classList.remove("open");});
+addEventListener("keydown",e=>{if(e.key==="Escape")bs.classList.remove("open");});
+
+/* ---------- Grid ---------- */
+const COLS=16, ROWS=30, L=i=>String.fromCharCode(65+i);
 const data={A1:"Item",B1:"Jan",C1:"Feb",D1:"Mar",E1:"Total",
-  A2:"Rent",B2:8000,C2:8000,D2:8000, A3:"Food",B3:4500,C3:5200,D3:4800,
-  A4:"Transport",B4:1200,C4:1100,D4:1350, A5:"Total"};
+  A2:"Rent",B2:8000,C2:8000,D2:8000, A3:"Food",B3:4500,C3:5200,D3:4800, A4:"Transport",B4:1200,C4:1100,D4:1350, A5:"Total"};
 const f={};
 for(const c of "BCD"){ f[c+5]=`=SUM(${c}2:${c}4)`; data[c+5]=[2,3,4].reduce((s,r)=>s+data[c+r],0); }
 for(const r of [2,3,4,5]){ f["E"+r]=`=SUM(B${r}:D${r})`; data["E"+r]=data["B"+r]+data["C"+r]+data["D"+r]; }
-const bold=new Set(["A1","B1","C1","D1","E1","A5","B5","C5","D5","E5"]);
 const fmt=v=>typeof v==="number"?v.toLocaleString("en-US"):(v??"");
-const g=document.getElementById("grid");
+const grid=document.getElementById("grid");
 let h="<thead><tr><th class='corner'></th>"; for(let c=0;c<COLS;c++)h+=`<th data-c="${c}">${L(c)}</th>`; h+="</tr></thead><tbody>";
 for(let r=1;r<=ROWS;r++){ h+=`<tr><th data-r="${r}">${r}</th>`;
   for(let c=0;c<COLS;c++){const id=L(c)+r,v=data[id];
-    h+=`<td data-id="${id}" data-c="${c}" data-r="${r}" class="${typeof v==="number"?"num":""} ${bold.has(id)?"b":""}">${fmt(v)}</td>`;}
+    const cls=[typeof v==="number"?"num":"", (r===1||r===5)&&c<5?"bold":"", r===1&&c<5?"hdr":""].join(" ");
+    h+=`<td data-c="${c}" data-r="${r}" class="${cls}">${fmt(v)}</td>`;}
   h+="</tr>";}
-g.innerHTML=h+"</tbody>";
-
-let anchor=null, drag=false;
+grid.innerHTML=h+"</tbody>";
+let anchor={c:1,r:5}, drag=false;
 function select(a,b){
   const c1=Math.min(a.c,b.c),c2=Math.max(a.c,b.c),r1=Math.min(a.r,b.r),r2=Math.max(a.r,b.r);
-  g.querySelectorAll("td").forEach(td=>{const c=+td.dataset.c,r=+td.dataset.r;
+  grid.querySelectorAll("td").forEach(td=>{const c=+td.dataset.c,r=+td.dataset.r;
     td.classList.toggle("inrange",c>=c1&&c<=c2&&r>=r1&&r<=r2&&!(c===a.c&&r===a.r));
     td.classList.toggle("active",c===a.c&&r===a.r);});
-  g.querySelectorAll("thead th[data-c]").forEach(th=>th.classList.toggle("sel",+th.dataset.c>=c1&&+th.dataset.c<=c2));
-  g.querySelectorAll("tbody th").forEach(th=>th.classList.toggle("sel",+th.dataset.r>=r1&&+th.dataset.r<=r2));
+  grid.querySelectorAll("thead th[data-c]").forEach(th=>th.classList.toggle("hsel",+th.dataset.c>=c1&&+th.dataset.c<=c2));
+  grid.querySelectorAll("tbody th").forEach(th=>th.classList.toggle("hsel",+th.dataset.r>=r1&&+th.dataset.r<=r2));
   const id=L(a.c)+a.r;
   namebox.value=(c1===c2&&r1===r2)?id:`${L(c1)}${r1}:${L(c2)}${r2}`;
   formula.value=f[id]??(data[id]??"");
   const nums=[]; for(let c=c1;c<=c2;c++)for(let r=r1;r<=r2;r++){const v=data[L(c)+r]; if(typeof v==="number")nums.push(v);}
   const s=nums.reduce((x,y)=>x+y,0);
-  stats.innerHTML=nums.length?`Sum: <b>${fmt(s)}</b> &nbsp; Average: <b>${fmt(Math.round(s/nums.length*100)/100)}</b> &nbsp; Count: <b>${nums.length}</b>`:"";
+  stats.innerHTML=nums.length?`Average: <b>${fmt(Math.round(s/nums.length*100)/100)}</b> &nbsp; Count: <b>${nums.length}</b> &nbsp; Sum: <b>${fmt(s)}</b>`:"";
 }
 const pos=td=>({c:+td.dataset.c,r:+td.dataset.r});
-g.addEventListener("mousedown",e=>{const td=e.target.closest("td");if(!td)return;anchor=pos(td);drag=true;select(anchor,anchor);e.preventDefault();});
-g.addEventListener("mouseover",e=>{const td=e.target.closest("td");if(drag&&td)select(anchor,pos(td));});
+grid.addEventListener("mousedown",e=>{const td=e.target.closest("td");if(!td)return;anchor=pos(td);drag=true;select(anchor,anchor);e.preventDefault();});
+grid.addEventListener("mouseover",e=>{const td=e.target.closest("td");if(drag&&td)select(anchor,pos(td));});
 addEventListener("mouseup",()=>drag=false);
-namebox.addEventListener("change",()=>{const m=namebox.value.toUpperCase().match(/^([A-L])(\d+)$/);
+namebox.addEventListener("change",()=>{const m=namebox.value.toUpperCase().match(/^([A-P])(\d+)$/);
   if(m&&+m[2]>=1&&+m[2]<=ROWS){anchor={c:m[1].charCodeAt(0)-65,r:+m[2]};select(anchor,anchor);}});
 formula.addEventListener("focus",()=>mode.textContent="Edit");
 formula.addEventListener("blur",()=>mode.textContent="Ready");
-zoom.addEventListener("input",()=>{zv.textContent=zoom.value+"%";g.style.zoom=zoom.value/100;});
-const tagsBox=document.getElementById("showTags");
-const syncTags=()=>document.querySelectorAll(".tag").forEach(t=>t.style.display=tagsBox.checked?"":"none");
-tagsBox.addEventListener("change",syncTags); syncTags();
-anchor={c:1,r:5}; select(anchor,anchor);
+zoom.addEventListener("input",()=>{zv.textContent=zoom.value+"%";grid.style.zoom=zoom.value/100;});
+select(anchor,anchor);
 </script>
 </body>
 </html>

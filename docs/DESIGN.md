@@ -6,12 +6,12 @@ Open the mockup at [`docs/mockup.html`](mockup.html) in any browser to see the p
 
 ---
 
-## 1. Recommended language: **Rust** (with GTK 4 + libadwaita)
+## 1. Recommended language: **Rust** (with GTK 4 and a custom ribbon theme)
 
 | Option | Why it fits / why not | Verdict |
 |---|---|---|
-| **Rust + gtk4-rs + libadwaita** | Native Linux look (GNOME), memory safe, as fast as C/C++ for the formula engine, simple builds with `cargo`, packages well as Flatpak. GPLv3 (the repo's license) works with GTK's LGPL. | ✅ **Recommended** |
-| C++ + Qt 6 | Mature, fits KDE well, good widgets for big tables. But it takes more build setup (CMake) and has manual-memory bugs. | Good second choice |
+| **Rust + gtk4-rs** | Native Linux app (Wayland, X11, HiDPI), memory safe, as fast as C/C++ for the formula engine, simple builds with `cargo`, packages well as Flatpak. GTK has no ribbon widget, so we build one (a tab bar, groups, big and small buttons). GTK's CSS theming makes the Office-style look possible. | ✅ **Recommended** |
+| C++ + Qt 6 | Mature, and ready-made ribbon libraries exist (for example SARibbon). Choose this if you want the ribbon with less custom work. Downsides: CMake setup and manual-memory bugs. | Good second choice |
 | C + GTK 4 | GTK's own language, but slow to write and risky for a large app. | Not recommended |
 | Go + GTK bindings | Easy language, but its GTK bindings are less mature and the garbage collector can cause UI stutter. | Not recommended |
 | Python + PyGObject/Qt | Fastest to prototype, but too slow to recalculate big sheets (100k+ cells). | OK for prototypes only |
@@ -20,9 +20,9 @@ Open the mockup at [`docs/mockup.html`](mockup.html) in any browser to see the p
 
 1. **Formula engine speed.** Recalculating thousands of cells needs native speed. Rust is about as fast as C++.
 2. **Safety.** The app opens untrusted `.xlsx`/`.csv` files. Rust stops crashes from memory bugs at compile time.
-3. **Native Linux.** GTK 4 + libadwaita gives a real GNOME app: dark mode, touchpad gestures, HiDPI and Wayland.
+3. **Full control of the look.** We use plain GTK 4 with our own stylesheet (not libadwaita, which forces the GNOME look), so the app can have an Office-style ribbon. It still follows the system light/dark setting.
 4. **Ready-made libraries:**
-   - `gtk4`, `libadwaita`: the user interface
+   - `gtk4`: the user interface
    - `calamine`: reads `.xlsx`, `.xls`, `.ods`
    - `rust_xlsxwriter`: writes `.xlsx`
    - `csv`: CSV import and export
@@ -37,58 +37,77 @@ door-for-penguin/
 ├── penguin-core/           # engine: cells, formula parser, evaluator, dependency graph
 │   └── src/{cell.rs, sheet.rs, workbook.rs, formula/, io/}
 └── penguin-gtk/            # GTK 4 user interface
-    └── src/{main.rs, window.rs, grid_view.rs, formula_bar.rs, sheet_tabs.rs}
+    ├── src/{main.rs, window.rs, grid_view.rs, formula_bar.rs, sheet_tabs.rs, backstage.rs}
+    ├── src/ribbon/{mod.rs, tab_bar.rs, group.rs, big_button.rs, small_button.rs}
+    └── data/{style.css, icons/}   # our own theme and icon set
 ```
 
 ---
 
-## 2. Interface design
+## 2. Interface design: ribbon style
+
+The interface uses a **ribbon**: commands sit in tabs, and each tab is split into labelled groups with big and small buttons. This is the layout people know from modern office suites, not the menu-and-toolbar layout of LibreOffice. The icons, logo and colors are drawn just for Door for Penguin; no artwork is copied from other products.
 
 ### 2.1 Window layout
 
 ```
-┌──────────────────────────────────────────────────────────────────────┐
-│ [≡] [📂] [💾]  [↶] [↷]      Budget 2027.dfp — Door for Penguin   [🔍][⋮]│ ← 1. Header bar
-├──────────────────────────────────────────────────────────────────────┤
-│ [Calibri ▾][11▾] B I U S │ ⬅ ≡ ➡ │ A▾ ▇▾ │ ⊞ ⊟ │ $ % .0 │ Σ ▾ 📊 ⏷  │ ← 2. Toolbar
-├──────────────────────────────────────────────────────────────────────┤
-│ [ B5      ▾] │ fx │ =SUM(B2:B4)                                       │ ← 3. Formula bar
-├────┬─────────┬─────────┬─────────┬─────────┬─────────┬───────────────┤
-│    │    A    │    B    │    C    │    D    │    E    │ …             │ ← 4. Column headers
-├────┼─────────┼─────────┼─────────┼─────────┼─────────┼───────────────┤
-│  1 │ Item    │ Jan     │ Feb     │         │         │               │
-│  2 │ Rent    │  8,000  │  8,000  │         │         │               │ ← 5. Cell grid
-│  3 │ Food    │  4,500  │  5,200  │         │         │               │   (row headers on left)
-│  4 │ Transp. │  1,200  │  1,100  │         │         │               │
-│  5 │ Total   │[13,700] │ 14,300  │         │         │               │
-├────┴─────────┴─────────┴─────────┴─────────┴─────────┴───────────────┤
-│ ◀ ▶ │ Sheet1 │ Sheet2 │ + │                                           │ ← 6. Sheet tabs
-├──────────────────────────────────────────────────────────────────────┤
-│ Ready         Sum: 13,700  Avg: 13,700  Count: 1        [−]──●──[+] 100% │ ← 7. Status bar
-└──────────────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ 🐧 💾 ↶ ↷ ▾           Budget 2027.dfp — Saved      [🔍 Search (Alt+Q)]  — ▢ ✕ │ 1. Title bar
+├─────────────────────────────────────────────────────────────────────────────┤
+│ [File] Home  Insert  Page Layout  Formulas  Data  Review  View  Help  [💬][Share]│ 2. Ribbon tabs
+├─────────────────────────────────────────────────────────────────────────────┤
+│ 📋    ✂ │ Noto Sans ▾ 11 ▾ A^ Aˇ │ ⬆ ↕ ⬇  Wrap Text │ General ▾ │ ▦   ▦   ▦ │ ▦  ▦  ▦ │ Σ AutoSum  ⇅  🔍 │
+│ Paste ⧉ │ B I U D ab ⊞ 🪣 A      │ ≡ ≡ ≡  Merge &   │ ฿ % 000   │ Cond Tbl Sty│ Ins Del Fmt│ ⬇ Fill   Sort Find│ 3. Ribbon
+│ ▾     🖌 │                        │ ⇤ ⇥ ↗  Centre ▾  │ .00 .0    │            │         │ ⌫ Clear       ▴ │
+│Clipboard│        Font            │    Alignment     │  Number   │   Styles   │  Cells  │    Editing      │
+├─────────────────────────────────────────────────────────────────────────────┤
+│ [ B5    ] ✕ ✓ fx │ =SUM(B2:B4)                                                 │ 4. Formula bar
+├────┬────────┬────────┬────────┬────────┬────────┬───────────────────────────┤
+│    │   A    │   B    │   C    │   D    │   E    │ …                          │ 5. Column headers
+│  1 │ Item   │ Jan    │ Feb    │ Mar    │ Total  │                            │
+│  2 │ Rent   │  8,000 │  8,000 │  8,000 │ 24,000 │                            │ 6. Cell grid
+│  … │        │        │        │        │        │                            │
+│  5 │ Total  │[13,700]│ 14,300 │ 14,150 │ 42,150 │                            │
+├────┴────────┴────────┴────────┴────────┴────────┴───────────────────────────┤
+│ ‹ › │ Budget │ Savings │ Notes │ ⊕                                             │ 7. Sheet tabs
+├─────────────────────────────────────────────────────────────────────────────┤
+│ Ready              Average: 13,700  Count: 1  Sum: 13,700     ▦▤▥ −──●──+ 100% │ 8. Status bar
+└─────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### 2.2 Parts of the window
 
-| # | Part | What it does | GTK widget |
+| # | Part | What it does | How we build it in GTK 4 |
 |---|---|---|---|
-| 1 | **Header bar** | Main menu (≡), Open, Save, Undo/Redo, file name, Find, more menu (⋮). Uses the GNOME style instead of an old menu bar. | `AdwHeaderBar` |
-| 2 | **Toolbar** | Font, size, bold/italic/underline/strike, alignment, text and fill color, borders, merge cells, number formats ($, %, decimals), AutoSum, chart, filter. | `GtkBox` with `GtkButton`, `GtkDropDown`, `GtkColorDialogButton` |
-| 3 | **Formula bar** | Name box (current cell or range; type to jump), `fx` button opens the function list, and an edit box for the raw value or formula. | `GtkEntry` + `GtkButton` + `GtkEntry` |
-| 4 | **Column headers** | A, B, C… Click to select a column, drag the edge to resize, right-click for insert/delete/hide. | Custom widget |
-| 5 | **Cell grid** | The main area. Only the visible cells are drawn, so very large sheets stay fast. | Custom `GtkWidget` drawn with GSK, inside `GtkScrolledWindow` |
-| 6 | **Sheet tabs** | Switch, add (+), rename (double-click), reorder (drag), right-click for color/delete. | `GtkBox` of toggle buttons |
-| 7 | **Status bar** | Mode (Ready/Edit), quick Sum/Average/Count of the selection, zoom. | `GtkBox` + `GtkScale` |
+| 1 | **Title bar** | Logo, quick access (Save, Undo, Redo, customise ▾), file name and save state, command search (Alt+Q), window buttons. | `GtkHeaderBar` with custom children (client-side decorations) |
+| 2 | **Ribbon tabs** | **File** (opens the start view), Home, Insert, Page Layout, Formulas, Data, Review, View, Help. Comments and Share on the right. Double-click a tab or press Ctrl+F1 to collapse the ribbon. | Row of `GtkToggleButton`s that switch a `GtkStack` |
+| 3 | **Ribbon** | The commands of the chosen tab, in labelled groups (see 2.3). | Custom `RibbonGroup` = vertical `GtkBox` (buttons + label). Big button = `GtkButton` with a 32 px icon over a label. Buttons with ▾ are `GtkMenuButton`s with a popover. |
+| 4 | **Formula bar** | Name box (current cell; type to jump), Cancel ✕, Enter ✓, `fx` (insert function), formula edit box. | `GtkEntry` + `GtkButton`s |
+| 5 | **Column headers** | A, B, C… Click to select, drag the edge to resize, right-click for insert/delete/hide. The selected column is highlighted. | Part of the custom grid widget |
+| 6 | **Cell grid** | Only the visible cells are drawn, so very large sheets stay fast. Fill handle in the corner of the selection. | Custom `GtkWidget` drawn with GSK, in `GtkScrolledWindow` |
+| 7 | **Sheet tabs** | Previous/next, switch, add (⊕), rename (double-click), reorder (drag), right-click for color/delete. | `GtkBox` of toggle buttons |
+| 8 | **Status bar** | Mode (Ready/Edit), Average/Count/Sum of the selection, view buttons (Normal, Page Layout, Page Break), zoom slider. | `GtkBox` + `GtkScale` |
 
-### 2.3 Dialogs and side panels (later steps)
+### 2.3 Ribbon tabs and groups
 
-- **Format Cells** dialog: Number, Alignment, Font, Border, Fill
-- **Insert Function** dialog: search the functions by name and category
-- **Find & Replace** bar: slides down under the header bar (`GtkSearchBar`)
-- **Chart** side panel: chart type, data range, labels
-- **Preferences** (`AdwPreferencesWindow`): theme, default font, autosave interval, locale
+| Tab | Groups (left to right) |
+|---|---|
+| **Home** | Clipboard (Paste, Cut, Copy, Format painter) · Font (font, size, bigger/smaller, B I U, double underline, strike, borders, fill color, font color) · Alignment (top/middle/bottom, left/centre/right, indent, orientation, Wrap Text, Merge & Centre) · Number (format list, ฿ currency, %, thousands, more/fewer decimals) · Styles (Conditional Formatting, Format as Table, Cell Styles) · Cells (Insert, Delete, Format) · Editing (AutoSum, Fill, Clear, Sort & Filter, Find & Select) |
+| **Insert** | Tables · Illustrations (Pictures, Shapes) · Charts (Column, Line, Pie) · Links · Comments · Text (Text Box, Header & Footer) · Symbols (Equation, Symbol) |
+| **Page Layout** | Themes · Page Setup (Margins, Orientation, Size, Print Area) · Sheet Options (gridlines, headings) |
+| **Formulas** | Function Library (Insert Function, AutoSum, Recently Used, Financial, Logical, Text, Date & Time, Lookup & Reference, Math & Trig) · Defined Names · Formula Auditing · Calculation |
+| **Data** | Get Data (Text/CSV, Web, Table) · Queries (Refresh All) · Sort & Filter · Data Tools (Text to Columns, Remove Duplicates, Data Validation, Flash Fill) · Outline (Group, Ungroup) |
+| **Review** | Proofing (Spelling, Thesaurus) · Comments · Protect (Sheet, Workbook, Share) |
+| **View** | Workbook Views · Show (Gridlines, Formula Bar, Headings) · Zoom · Window (New Window, Freeze Panes, Split, Hide/Unhide) |
+| **Help** | Help, Feedback, What's New, Function Guide, Keyboard Shortcuts |
 
-### 2.4 Keyboard shortcuts (standard, so users feel at home)
+**Narrow windows:** when the window gets narrow, groups on the right shrink first (big buttons become small, then the whole group becomes one ▾ button). This uses `GtkWidget::measure` in the ribbon container.
+
+### 2.4 File view (start screen)
+
+Clicking **File** covers the window with a full-page view: a blue side menu (Back, Home, New, Open, Save, Save As, Print, Export, Share, Info, Options) and, on the Home page, templates (Blank workbook, Monthly budget, Timetable, Invoice, To-do list) above a list of recent files. Esc goes back.
+
+### 2.5 Keyboard shortcuts
 
 | Action | Keys |
 |---|---|
@@ -96,20 +115,24 @@ door-for-penguin/
 | Edit cell | F2 or start typing |
 | Cancel edit | Esc |
 | Copy / Cut / Paste | Ctrl+C / Ctrl+X / Ctrl+V |
-| Undo / Redo | Ctrl+Z / Ctrl+Shift+Z |
+| Undo / Redo | Ctrl+Z / Ctrl+Y |
 | Bold / Italic / Underline | Ctrl+B / Ctrl+I / Ctrl+U |
 | Jump to edge of data | Ctrl+Arrow |
 | Select whole column / row | Ctrl+Space / Shift+Space |
 | AutoSum | Alt+= |
+| Search commands | Alt+Q |
+| Collapse / expand ribbon | Ctrl+F1 |
+| Show key tips on the ribbon | Alt (then letters, for example Alt, H, B for borders) |
 | Find | Ctrl+F |
 | New / Open / Save | Ctrl+N / Ctrl+O / Ctrl+S |
 
-### 2.5 Look and feel
+### 2.6 Look and feel
 
-- Follows the system **light or dark** theme through libadwaita
-- Accent color (selection border, active tab) comes from the system accent
-- Grid lines are light gray, the selected cell has a 2 px accent border with a fill handle in the corner
-- Column and row headers turn darker when their cell is selected
+- Light theme: white ribbon "card" on a light gray background, blue accent `#1f5fae`, orange penguin-beak highlight `#f29a1d`
+- Dark theme follows the system setting automatically
+- Active tab has a blue underline; the selected cell has a 2 px blue border with a fill handle
+- Headers of the selected row and column turn blue
+- Our own colorful line icon set (24 × 24, SVG), stored in `penguin-gtk/data/icons/`
 - Works on Wayland and X11, with HiDPI scaling
 
 ---
@@ -117,11 +140,11 @@ door-for-penguin/
 ## 3. Roadmap
 
 1. **Interface design and language** ← *this step*
-2. Empty GTK window with all parts in place (no logic)
+2. Empty GTK window with the ribbon and all parts in place (no logic)
 3. Cell grid: draw, scroll, select, type values
 4. Formula engine: parser, `+ - * /`, `SUM`, `AVERAGE`, `MIN`, `MAX`, `IF`, cell references
 5. Save/open (own format `.dfp`, plus CSV)
-6. Formatting toolbar works
+6. Home tab buttons work (formatting)
 7. Import/export `.xlsx` and `.ods`
 8. Charts, filters, sorting
 9. Package as Flatpak
