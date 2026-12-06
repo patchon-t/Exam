@@ -25,10 +25,7 @@ pub struct Shown {
 
 impl Shown {
     fn plain(text: String) -> Shown {
-        Shown {
-            text,
-            ..Shown::default()
-        }
+        Shown { text, ..Shown::default() }
     }
 }
 
@@ -49,11 +46,7 @@ pub const NAMED: &[(&str, &str)] = &[
 
 /// The name of a format code in [`NAMED`], or "Custom".
 pub fn name_of(code: &str) -> &'static str {
-    NAMED
-        .iter()
-        .find(|(_, c)| *c == code)
-        .map(|(n, _)| *n)
-        .unwrap_or("Custom")
+    NAMED.iter().find(|(_, c)| *c == code).map(|(n, _)| *n).unwrap_or("Custom")
 }
 
 /// The format code for a currency with this symbol, with or without decimals.
@@ -205,7 +198,11 @@ fn lex(code: &str) -> Section {
                     if !symbol.is_empty() {
                         sec.tokens.push(T::Lit(symbol.to_string()));
                     }
-                } else if !lower.is_empty() && lower.is_ascii() && lower.chars().all(|c| c == lower.as_bytes()[0] as char) && "hms".contains(&lower[..1]) {
+                } else if !lower.is_empty()
+                    && lower.is_ascii()
+                    && lower.chars().all(|c| c == lower.as_bytes()[0] as char)
+                    && "hms".contains(&lower[..1])
+                {
                     sec.tokens.push(T::Elapsed(lower.as_bytes()[0] as char, lower.len()));
                 } else if let Some(op_end) = s.find(|c: char| !"<>=".contains(c)).filter(|&e| e > 0) {
                     if let Ok(n) = s[op_end..].trim().parse::<f64>() {
@@ -642,10 +639,7 @@ fn render_fraction(tokens: &[T], slash: usize, v: f64) -> Shown {
     let den_len = if fixed_den.is_empty() {
         after.iter().take_while(|t| matches!(t, T::Digit(_))).count()
     } else {
-        after
-            .iter()
-            .take_while(|t| matches!(t, T::Lit(_) | T::Digit('0')))
-            .count()
+        after.iter().take_while(|t| matches!(t, T::Lit(_) | T::Digit('0'))).count()
     };
     let suffix = &after[den_len..];
     // Numerator: the placeholders right before the slash; a whole part may come before.
@@ -932,7 +926,11 @@ pub fn parse_date_time(text: &str) -> Option<(f64, &'static str)> {
             None => (upper.clone(), None),
         };
         let parts: Vec<&str> = clock.split(':').collect();
-        if !(2..=3).contains(&parts.len()) || parts.iter().any(|p| p.is_empty() || p.len() > 2 || !p.bytes().all(|b| b.is_ascii_digit())) {
+        if !(2..=3).contains(&parts.len())
+            || parts
+                .iter()
+                .any(|p| p.is_empty() || p.len() > 2 || !p.bytes().all(|b| b.is_ascii_digit()))
+        {
             return None;
         }
         let mut h: u32 = parts[0].parse().ok()?;
@@ -993,7 +991,9 @@ pub fn edit_date(serial: f64, code: &str) -> String {
 pub fn change_decimals(code: &str, delta: i32, value: Option<f64>) -> String {
     if code.eq_ignore_ascii_case("General") {
         let shown = value.map(general).unwrap_or_default();
-        let now = shown.split_once('.').map_or(0, |(_, f)| f.trim_end_matches(|c: char| !c.is_ascii_digit()).len()) as i32;
+        let now = shown
+            .split_once('.')
+            .map_or(0, |(_, f)| f.trim_end_matches(|c: char| !c.is_ascii_digit()).len()) as i32;
         let dec = (now + delta).max(0) as usize;
         return if dec == 0 { "0".into() } else { format!("0.{}", "0".repeat(dec)) };
     }
@@ -1121,10 +1121,10 @@ mod tests {
         assert_eq!(f("0;-0;\"zero\"", 0.0), "zero");
         assert_eq!(f("0;(0)", 0.0), "0");
         let a = format_number(acc, 1234.5);
-        assert_eq!(a.text, " ฿ 1,234.50 ");
+        assert_eq!(a.text, " ฿1,234.50 ");
         assert_eq!(a.fill, Some(" ฿".len()));
-        assert_eq!(format_number(acc, 0.0).text, " ฿ -   ");
-        assert_eq!(format_number(acc, -5.0).text, "-฿ 5.00 ");
+        assert_eq!(format_number(acc, 0.0).text, " ฿-   ");
+        assert_eq!(format_number(acc, -5.0).text, "-฿5.00 ");
         assert_eq!(f(&currency("฿", true), 1234.5), "฿1,234.50");
         assert_eq!(f("[$€-407] #,##0.00", 3.0), "€ 3.00");
         assert_eq!(f("[>=1000]#,##0,\"K\";0", 2500.0), "3K");

@@ -4,14 +4,14 @@
 //! Saving always writes .xlsx (through rust_xlsxwriter).
 //!
 //! What is kept: sheet names, text, numbers, TRUE/FALSE, error values,
-//! formulas with their last result. Bold and fill colours are written, but
-//! formatting is not read back yet, and charts, pictures and comments in an
-//! opened file are not kept.
+//! formulas with their last result, and cell formatting (fonts, colours,
+//! borders, alignment, number formats; formatting is read from .xlsx only).
+//! Charts, pictures and comments in an opened file are not kept.
 
-use crate::{Cell, Sheet, Value, Workbook};
+use crate::{Borders, Cell, HAlign, Line, LineKind, Sheet, Style, Underline, VAlign, Value, Workbook};
 use calamine::{open_workbook_auto, Data, Reader};
-use rust_xlsxwriter::{Color, Format, Formula};
-use std::{fmt, path::Path};
+use rust_xlsxwriter::{Color, Format, FormatAlign, FormatBorder, FormatUnderline, Formula};
+use std::{collections::HashMap, fmt, path::Path};
 
 /// The default extension for saving.
 pub const DEFAULT_EXTENSION: &str = "xlsx";
@@ -91,6 +91,206 @@ fn convert(d: &Data) -> Option<Value> {
     })
 }
 
+/// The rust_xlsxwriter format for a cell style.
+fn xlsx_format(st: &Style) -> Format {
+    let mut f = Format::new();
+    if let Some(name) = &st.font {
+        f = f.set_font_name(name.as_str());
+    }
+    if let Some(size) = st.size {
+        f = f.set_font_size(size);
+    }
+    if st.bold {
+        f = f.set_bold();
+    }
+    if st.italic {
+        f = f.set_italic();
+    }
+    match st.underline {
+        Underline::None => {}
+        Underline::Single => f = f.set_underline(FormatUnderline::Single),
+        Underline::Double => f = f.set_underline(FormatUnderline::Double),
+    }
+    if st.strike {
+        f = f.set_font_strikethrough();
+    }
+    if let Some(c) = st.color {
+        f = f.set_font_color(Color::RGB(c));
+    }
+    if let Some(c) = st.fill {
+        f = f.set_background_color(Color::RGB(c));
+    }
+    match st.halign {
+        HAlign::General => {}
+        HAlign::Left => f = f.set_align(FormatAlign::Left),
+        HAlign::Center => f = f.set_align(FormatAlign::Center),
+        HAlign::Right => f = f.set_align(FormatAlign::Right),
+    }
+    match st.valign {
+        VAlign::Bottom => {}
+        VAlign::Middle => f = f.set_align(FormatAlign::VerticalCenter),
+        VAlign::Top => f = f.set_align(FormatAlign::Top),
+    }
+    if st.wrap {
+        f = f.set_text_wrap();
+    }
+    if st.indent > 0 {
+        f = f.set_indent(st.indent);
+    }
+    if let Some(code) = &st.format {
+        f = f.set_num_format(code.as_str());
+    }
+    let kind = |l: &Line| match l.kind {
+        LineKind::Thin => FormatBorder::Thin,
+        LineKind::Medium => FormatBorder::Medium,
+        LineKind::Thick => FormatBorder::Thick,
+        LineKind::Double => FormatBorder::Double,
+        LineKind::Dashed => FormatBorder::Dashed,
+        LineKind::Dotted => FormatBorder::Dotted,
+        LineKind::Hair => FormatBorder::Hair,
+    };
+    let b = &st.borders;
+    if let Some(l) = &b.top {
+        f = f.set_border_top(kind(l));
+        if let Some(c) = l.color {
+            f = f.set_border_top_color(Color::RGB(c));
+        }
+    }
+    if let Some(l) = &b.bottom {
+        f = f.set_border_bottom(kind(l));
+        if let Some(c) = l.color {
+            f = f.set_border_bottom_color(Color::RGB(c));
+        }
+    }
+    if let Some(l) = &b.left {
+        f = f.set_border_left(kind(l));
+        if let Some(c) = l.color {
+            f = f.set_border_left_color(Color::RGB(c));
+        }
+    }
+    if let Some(l) = &b.right {
+        f = f.set_border_right(kind(l));
+        if let Some(c) = l.color {
+            f = f.set_border_right_color(Color::RGB(c));
+        }
+    }
+    f
+}
+
+fn rgb(c: &calamine::Color) -> u32 {
+    c.to_argb() & 0xFF_FFFF
+}
+
+/// A colour from a file, or `None` for black (Excel's automatic colour).
+fn non_black(c: Option<calamine::Color>) -> Option<u32> {
+    c.map(|c| rgb(&c)).filter(|&c| c != 0)
+}
+
+fn line(b: &calamine::Border) -> Option<Line> {
+    use calamine::BorderStyle as B;
+    let kind = match b.style {
+        B::None => return None,
+        B::Thin => LineKind::Thin,
+        B::Medium => LineKind::Medium,
+        B::Thick => LineKind::Thick,
+        B::Double => LineKind::Double,
+        B::Hair => LineKind::Hair,
+        B::Dotted => LineKind::Dotted,
+        _ => LineKind::Dashed,
+    };
+    Some(Line {
+        kind,
+        color: non_black(b.color),
+    })
+}
+
+/// The font name and size most cells use: the workbook's default font.
+type FontKey = (Option<String>, Option<u64>);
+
+fn font_key(s: &calamine::Style) -> FontKey {
+    match &s.font {
+        Some(f) => (f.name.clone(), f.size.map(f64::to_bits)),
+        None => (None, None),
+    }
+}
+
+/// A cell style from a file. The default font is left out, so cells look
+/// the same as Exam's own.
+fn from_xlsx_style(s: &calamine::Style, default_font: &FontKey) -> Style {
+    let mut st = Style::default();
+    if let Some(f) = &s.font {
+        if f.name != default_font.0 {
+            st.font = f.name.clone();
+        }
+        if f.size.map(f64::to_bits) != default_font.1 {
+            st.size = f.size;
+        }
+        st.bold = f.is_bold();
+        st.italic = f.is_italic();
+        st.underline = match f.underline {
+            calamine::UnderlineStyle::None => Underline::None,
+            calamine::UnderlineStyle::Double | calamine::UnderlineStyle::DoubleAccounting => Underline::Double,
+            _ => Underline::Single,
+        };
+        st.strike = f.strikethrough;
+        st.color = non_black(f.color);
+    }
+    if let Some(fill) = s.fill.as_ref().filter(|f| f.is_visible()) {
+        st.fill = fill.get_color().map(|c| rgb(&c));
+    }
+    if let Some(a) = &s.alignment {
+        use calamine::{HorizontalAlignment as H, VerticalAlignment as V};
+        st.halign = match a.horizontal {
+            H::Left | H::Justify => HAlign::Left,
+            H::Center | H::CenterContinuous => HAlign::Center,
+            H::Right => HAlign::Right,
+            _ => HAlign::General,
+        };
+        st.valign = match a.vertical {
+            V::Top | V::Justify | V::Distributed => VAlign::Top,
+            V::Center => VAlign::Middle,
+            _ => VAlign::Bottom,
+        };
+        st.wrap = a.wrap_text;
+        st.indent = a.indent.unwrap_or(0);
+    }
+    if let Some(n) = &s.number_format {
+        if !n.format_code.is_empty() && !n.format_code.eq_ignore_ascii_case("General") {
+            st.format = Some(n.format_code.clone());
+        }
+    }
+    if let Some(b) = &s.borders {
+        st.borders = Borders {
+            top: line(&b.top),
+            bottom: line(&b.bottom),
+            left: line(&b.left),
+            right: line(&b.right),
+        };
+    }
+    st
+}
+
+/// Put the formatting from a file on the sheet's cells.
+fn apply_styles(sheet: &mut Sheet, styles: &calamine::StyleRange) {
+    let mut fonts: HashMap<FontKey, usize> = HashMap::new();
+    for (_, _, s) in styles.cells() {
+        *fonts.entry(font_key(s)).or_default() += 1;
+    }
+    let Some(default_font) = fonts.into_iter().max_by_key(|(_, n)| *n).map(|(k, _)| k) else {
+        return;
+    };
+    for (r, c, s) in styles.cells() {
+        let st = from_xlsx_style(s, &default_font);
+        if st == Style::default() {
+            continue;
+        }
+        match sheet.cells.get_mut(&(r, c)) {
+            Some(cell) => cell.style = st,
+            None => sheet.set(r, c, Cell::styled(st)),
+        }
+    }
+}
+
 impl Workbook {
     /// Open a spreadsheet file (.xlsx, .xlsm, .xlsb, .xls or .ods).
     pub fn open(path: &Path) -> Result<Workbook, FileError> {
@@ -126,6 +326,9 @@ impl Workbook {
                     }
                 }
             }
+            if let Ok(styles) = book.worksheet_style(&name) {
+                apply_styles(&mut sheet, &styles);
+            }
             sheets.push(sheet);
         }
         if sheets.is_empty() {
@@ -144,15 +347,12 @@ impl Workbook {
         for sheet in &self.sheets {
             let ws = book.add_worksheet();
             ws.set_name(&sheet.name)?;
+            for (&r, &h) in &sheet.row_heights {
+                ws.set_row_height(r, h)?;
+            }
             for (&(r, c), cell) in &sheet.cells {
                 let col = u16::try_from(c).map_err(|_| FileError(format!("Column {c} is past the last column Excel allows")))?;
-                let mut format = Format::new();
-                if cell.bold {
-                    format = format.set_bold();
-                }
-                if let Some(rgb) = cell.fill {
-                    format = format.set_background_color(Color::RGB(rgb));
-                }
+                let format = xlsx_format(&cell.style);
                 if let Some(f) = &cell.formula {
                     let result = match &cell.value {
                         Value::Number(n) => n.to_string(),
@@ -220,11 +420,87 @@ mod tests {
         let total = s.get(4, 1).unwrap();
         assert_eq!(total.formula.as_deref(), Some("=SUM(B2:B4)"));
         assert_eq!(total.value, Value::Number(13700.0));
-        // Every value and formula comes back the same (formatting is not read yet).
+        // Every value, formula and format comes back the same.
         for (k, c) in &wb.sheets[0].cells {
             let b = s.get(k.0, k.1).unwrap();
-            assert_eq!((&b.value, &b.formula), (&c.value, &c.formula), "cell {:?}", k);
+            assert_eq!(b, c, "cell {:?}", k);
         }
+        assert_eq!(s.cells.len(), wb.sheets[0].cells.len());
+    }
+
+    #[test]
+    fn formatting_round_trips() {
+        let path = temp("styles.xlsx");
+        let mut wb = Workbook::blank();
+        let fancy = Style {
+            font: Some("Sarabun".into()),
+            size: Some(18.0),
+            bold: true,
+            italic: true,
+            underline: Underline::Double,
+            strike: true,
+            color: Some(0xC00000),
+            fill: Some(0xFFF2CC),
+            halign: HAlign::Center,
+            valign: VAlign::Top,
+            wrap: true,
+            indent: 2,
+            format: Some("\"฿\"#,##0.00".into()),
+            borders: Borders {
+                top: Some(Line::new(LineKind::Thin)),
+                bottom: Some(Line::new(LineKind::Double)),
+                left: Some(Line {
+                    kind: LineKind::Thick,
+                    color: Some(0x3FDE71),
+                }),
+                right: Some(Line::new(LineKind::Dashed)),
+            },
+        };
+        let s = &mut wb.sheets[0];
+        s.set(
+            0,
+            0,
+            Cell {
+                style: fancy.clone(),
+                ..Cell::new(Value::Number(1234.5))
+            },
+        );
+        s.set(1, 0, Cell::new(Value::Text("plain".into())));
+        s.set(
+            2,
+            1,
+            Cell::styled(Style {
+                fill: Some(0x00B0F0),
+                ..Style::default()
+            }),
+        );
+        let d = Style {
+            format: Some("d/m/yyyy".into()),
+            ..Style::default()
+        };
+        s.set(
+            3,
+            0,
+            Cell {
+                style: d,
+                ..Cell::new(Value::Number(46362.0))
+            },
+        );
+        s.row_heights.insert(0, 31.5);
+        wb.save_xlsx(&path).unwrap();
+        let back = Workbook::open(&path).unwrap();
+        let b = &back.sheets[0];
+        assert_eq!(b.get(0, 0).unwrap().style, fancy);
+        assert_eq!(b.get(1, 0).unwrap().style, Style::default());
+        assert_eq!(
+            b.get(2, 1).unwrap(),
+            &Cell::styled(Style {
+                fill: Some(0x00B0F0),
+                ..Style::default()
+            })
+        );
+        assert_eq!(b.get(3, 0).unwrap().display().text, "6/12/2026");
+        assert_eq!(b.cells.len(), 4);
     }
 
     #[test]

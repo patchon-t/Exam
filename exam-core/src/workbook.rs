@@ -252,7 +252,14 @@ impl Workbook {
             if c > 0 {
                 style.halign = HAlign::Right;
             }
-            s.set(0, c as u32, Cell { style, ..Cell::new(Value::Text(t.to_string())) });
+            s.set(
+                0,
+                c as u32,
+                Cell {
+                    style,
+                    ..Cell::new(Value::Text(t.to_string()))
+                },
+            );
         }
         let rows = [
             ("Rent", [8000.0, 8000.0, 8000.0]),
@@ -264,7 +271,14 @@ impl Workbook {
             let r = i as u32 + 1;
             s.set(r, 0, Cell::new(Value::Text(name.to_string())));
             for (j, v) in vals.iter().enumerate() {
-                s.set(r, j as u32 + 1, Cell { style: money.clone(), ..Cell::new(Value::Number(*v)) });
+                s.set(
+                    r,
+                    j as u32 + 1,
+                    Cell {
+                        style: money.clone(),
+                        ..Cell::new(Value::Number(*v))
+                    },
+                );
                 totals[j] += v;
             }
             s.set(
@@ -277,7 +291,14 @@ impl Workbook {
                 },
             );
         }
-        s.set(4, 0, Cell { style: total.clone(), ..Cell::new(Value::Text("Total".into())) });
+        s.set(
+            4,
+            0,
+            Cell {
+                style: total.clone(),
+                ..Cell::new(Value::Text("Total".into()))
+            },
+        );
         for (j, t) in totals.iter().enumerate() {
             let col = crate::column_name(j + 1);
             s.set(

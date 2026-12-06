@@ -330,11 +330,20 @@ impl History {
 }
 
 /// Cells as tab-separated text (one line per row), for copying to other apps.
+/// Formatted numbers are copied as shown ("฿1,200.50", "6/12/2026"), as Excel does.
 pub fn to_tsv(sheet: &Sheet, c1: u32, r1: u32, c2: u32, r2: u32) -> String {
     let mut out = String::new();
     for r in r1..=r2 {
         let line: Vec<String> = (c1..=c2)
-            .map(|c| sheet.get(r, c).map(|cell| cell.value.raw()).unwrap_or_default())
+            .map(|c| {
+                sheet
+                    .get(r, c)
+                    .map(|cell| match (&cell.value, &cell.style.format) {
+                        (Value::Number(_), Some(_)) => cell.display().text.trim().to_string(),
+                        (v, _) => v.raw(),
+                    })
+                    .unwrap_or_default()
+            })
             .collect();
         out.push_str(&line.join("\t"));
         out.push('\n');
@@ -416,7 +425,16 @@ mod tests {
         let sum = cell_from_input(None, &format!("{}", 0.1 + 0.2)).unwrap();
         assert_eq!(input_text(&sum), "0.3");
         // Formatted numbers: typing the formula bar text again changes nothing.
-        for typed in ["50%", "12.5%", "6/12/2026", "2026-12-06 14:30", "14:30", "฿1,200.50", "1,234", "-$5"] {
+        for typed in [
+            "50%",
+            "12.5%",
+            "6/12/2026",
+            "2026-12-06 14:30",
+            "14:30",
+            "฿1,200.50",
+            "1,234",
+            "-$5",
+        ] {
             let cell = cell_from_input(None, typed).unwrap();
             let again = cell_from_input(Some(&cell), &input_text(&cell)).unwrap();
             assert_eq!(cell, again, "{typed}");
@@ -482,8 +500,8 @@ mod tests {
     fn copy_and_paste_text() {
         let book = Workbook::sample();
         let tsv = to_tsv(&book.sheets[0], 0, 0, 1, 1);
-        assert_eq!(tsv, "Item\tJan\nRent\t8000\n");
-        assert_eq!(from_tsv(&tsv), vec![vec!["Item", "Jan"], vec!["Rent", "8000"]]);
+        assert_eq!(tsv, "Item\tJan\nRent\t8,000\n");
+        assert_eq!(from_tsv(&tsv), vec![vec!["Item", "Jan"], vec!["Rent", "8,000"]]);
         assert_eq!(from_tsv("a\r\nb\r\n"), vec![vec!["a"], vec!["b"]]);
         assert!(from_tsv("").is_empty());
     }

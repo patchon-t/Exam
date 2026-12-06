@@ -1168,7 +1168,7 @@ impl GridView {
                     .sheets
                     .get(s.sheet)
                     .and_then(|sh| sh.get(e.cell.1 as u32, e.cell.0 as u32))
-                    .is_some_and(|c| c.bold);
+                    .is_some_and(|c| c.style.bold);
                 (e.cell, bold)
             })
         }) else {
@@ -1233,7 +1233,7 @@ impl GridView {
         let visible: Vec<_> = cells_in(sheet, first_r, last_r.saturating_sub(1), first_c, last_c.saturating_sub(1)).collect();
         // Cell background colours from the file.
         for ((c, r), cell) in &visible {
-            if let Some(rgb) = cell.fill {
+            if let Some(rgb) = cell.style.fill {
                 let (fr, fg, fb) = (
                     (rgb >> 16) as f64 / 255.0,
                     ((rgb >> 8) & 255) as f64 / 255.0,
@@ -1292,7 +1292,7 @@ impl GridView {
             let right = matches!(cell.value, Value::Number(_));
             let center = matches!(cell.value, Value::Bool(_) | Value::Error(_));
             let layout = area.create_pango_layout(Some(&text));
-            layout.set_font_description(Some(if cell.bold { &fd_bold } else { &fd }));
+            layout.set_font_description(Some(if cell.style.bold { &fd_bold } else { &fd }));
             let (tw, th) = layout.pixel_size();
             let x = if right {
                 x_of(*c) + cw - pad - tw as f64
