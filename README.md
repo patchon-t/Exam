@@ -49,8 +49,8 @@ cargo run --release -- "Budget 2027.xlsx"
 GitHub Actions builds Exam as an AppImage (one file, no install) on every push: open the repository's **Actions** tab, pick the latest *AppImage* run, and download **Exam-AppImage** under *Artifacts*. Pushing a tag such as `v0.1.0` also attaches the AppImage to a release.
 
 ```bash
-chmod +x Exam-0.1.0-x86_64.AppImage
-./Exam-0.1.0-x86_64.AppImage
+chmod +x Exam-0.0.1-beta-x86_64.AppImage
+./Exam-0.0.1-beta-x86_64.AppImage
 ```
 
 It needs glibc 2.39 or newer (Ubuntu 24.04, Fedora 40, Debian 13, Arch and newer). To build it yourself: `tools/build-appimage.sh`.
