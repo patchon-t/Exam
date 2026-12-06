@@ -1,6 +1,6 @@
 //! Typing into cells, and undo/redo.
 
-use crate::{Cell, Sheet, Value, Workbook};
+use crate::{numfmt, Cell, Sheet, Style, Value, Workbook};
 
 /// What text typed into a cell means.
 #[derive(Clone, Debug, PartialEq)]
@@ -13,7 +13,8 @@ pub enum Input {
 }
 
 /// Read text as typed into a cell, the way Excel does:
-/// "1,234.5" and "(100)" and "50%" are numbers, "true" is TRUE,
+/// "1,234.5", "(100)", "50%" and "฿1,200" are numbers, "6/12/2026",
+/// "2026-12-06" and "14:30" are dates and times (day first), "true" is TRUE,
 /// "=..." is a formula, and a leading apostrophe keeps the rest as text ("'007").
 pub fn parse_input(text: &str) -> Input {
     if text.is_empty() {
@@ -32,10 +33,56 @@ pub fn parse_input(text: &str) -> Input {
     if t.eq_ignore_ascii_case("FALSE") {
         return Input::Value(Value::Bool(false));
     }
-    match parse_number(t) {
-        Some(n) => Input::Value(Value::Number(n)),
-        None => Input::Value(Value::Text(text.to_string())),
+    if let Some(n) = parse_number(t) {
+        return Input::Value(Value::Number(n));
     }
+    if let Some((n, _)) = parse_money(t) {
+        return Input::Value(Value::Number(n));
+    }
+    if let Some((n, _)) = numfmt::parse_date_time(t) {
+        return Input::Value(Value::Number(n));
+    }
+    Input::Value(Value::Text(text.to_string()))
+}
+
+/// Currency symbols read in front of a number.
+const CURRENCIES: [&str; 5] = ["฿", "$", "€", "£", "¥"];
+
+/// An amount with a currency symbol: "฿1,200.50", "-$5", "$-5".
+/// Returns the number and the symbol.
+fn parse_money(t: &str) -> Option<(f64, &'static str)> {
+    let (neg, rest) = match t.strip_prefix('-') {
+        Some(r) => (true, r.trim_start()),
+        None => (false, t),
+    };
+    let sym = CURRENCIES.iter().find(|s| rest.starts_with(**s))?;
+    let n = parse_number(rest[sym.len()..].trim_start())?;
+    if neg && n < 0.0 {
+        return None;
+    }
+    Some((if neg { -n } else { n }, sym))
+}
+
+/// The number format Excel gives a cell for what was typed: "50%" → "0%",
+/// "1,200" → "#,##0", "฿5.50" → currency, "6/12/2026" → "d/m/yyyy".
+pub fn typed_format(text: &str) -> Option<String> {
+    let t = text.trim();
+    let decimals = t.contains('.');
+    if parse_number(t).is_some() {
+        return if t.ends_with('%') {
+            Some(if decimals { "0.00%" } else { "0%" }.into())
+        } else if t.contains(',') {
+            Some(if decimals { "#,##0.00" } else { "#,##0" }.into())
+        } else if t.contains(['e', 'E']) {
+            Some("0.00E+00".into())
+        } else {
+            None
+        };
+    }
+    if let Some((_, sym)) = parse_money(t) {
+        return Some(numfmt::currency(sym, decimals));
+    }
+    numfmt::parse_date_time(t).map(|(_, f)| f.to_string())
 }
 
 /// A number as typed: optional sign or brackets for negative, thousands
@@ -104,12 +151,25 @@ pub fn parse_number(t: &str) -> Option<f64> {
 }
 
 /// The cell after typing `text` into `old` (which may be empty).
-/// Bold and fill colour stay; `None` means the cell becomes empty.
+/// Formatting stays; `None` means the cell becomes empty. A cell in General
+/// format gets the format of what was typed ("50%" shows as a percentage).
 pub fn cell_from_input(old: Option<&Cell>, text: &str) -> Option<Cell> {
     let mut cell = old.cloned().unwrap_or_else(|| Cell::new(Value::Text(String::new())));
+    if text.is_empty() {
+        return cleared(old);
+    }
+    // A cell formatted as Text keeps what was typed as it is.
+    if numfmt::is_text(cell.style.format_code()) {
+        cell.value = Value::Text(text.to_string());
+        cell.formula = None;
+        return Some(cell);
+    }
     match parse_input(text) {
         Input::Empty => return cleared(old),
         Input::Value(v) => {
+            if matches!(v, Value::Number(_)) && cell.style.format.is_none() {
+                cell.style.format = typed_format(text);
+            }
             cell.value = v;
             cell.formula = None;
         }
@@ -127,7 +187,7 @@ pub fn cell_from_input(old: Option<&Cell>, text: &str) -> Option<Cell> {
 /// The cell with its content removed, as the Delete key does: formatting stays.
 pub fn cleared(old: Option<&Cell>) -> Option<Cell> {
     let old = old?;
-    if !old.bold && old.fill.is_none() {
+    if old.style == Style::default() {
         return None;
     }
     let mut c = old.clone();
@@ -138,8 +198,12 @@ pub fn cleared(old: Option<&Cell>) -> Option<Cell> {
 
 /// Text for the formula bar or the cell editor.
 pub fn input_text(cell: &Cell) -> String {
+    let code = cell.style.format_code();
     match (&cell.formula, &cell.value) {
         (Some(f), _) => f.clone(),
+        (None, Value::Text(t)) if numfmt::is_text(code) => t.clone(),
+        (None, Value::Number(n)) if numfmt::is_date(code) && *n >= 0.0 => numfmt::edit_date(*n, code),
+        (None, Value::Number(n)) if numfmt::is_percent(code) => format!("{}%", crate::plain_number(n * 100.0)),
         // Text that would be read as something else gets its apostrophe back.
         (None, Value::Text(t)) if !matches!(parse_input(t), Input::Value(Value::Text(_))) => format!("'{t}"),
         (None, v) => v.raw(),
@@ -331,10 +395,10 @@ mod tests {
     #[test]
     fn typing_keeps_formatting() {
         let mut old = Cell::new(Value::Text("Item".into()));
-        old.bold = true;
+        old.style.bold = true;
         let c = cell_from_input(Some(&old), "12").unwrap();
         assert_eq!(c.value, Value::Number(12.0));
-        assert!(c.bold);
+        assert!(c.style.bold);
         // Clearing a bold cell keeps it bold but empty; a plain cell goes away.
         assert_eq!(cell_from_input(Some(&old), "").unwrap().value, Value::Text(String::new()));
         assert_eq!(cell_from_input(Some(&Cell::new(Value::Number(1.0))), ""), None);
@@ -351,6 +415,39 @@ mod tests {
         }
         let sum = cell_from_input(None, &format!("{}", 0.1 + 0.2)).unwrap();
         assert_eq!(input_text(&sum), "0.3");
+        // Formatted numbers: typing the formula bar text again changes nothing.
+        for typed in ["50%", "12.5%", "6/12/2026", "2026-12-06 14:30", "14:30", "฿1,200.50", "1,234", "-$5"] {
+            let cell = cell_from_input(None, typed).unwrap();
+            let again = cell_from_input(Some(&cell), &input_text(&cell)).unwrap();
+            assert_eq!(cell, again, "{typed}");
+        }
+    }
+
+    #[test]
+    fn typing_sets_number_formats() {
+        let fmt = |t: &str| cell_from_input(None, t).unwrap().style.format;
+        assert_eq!(fmt("50%").as_deref(), Some("0%"));
+        assert_eq!(fmt("12.5%").as_deref(), Some("0.00%"));
+        assert_eq!(fmt("1,200").as_deref(), Some("#,##0"));
+        assert_eq!(fmt("฿1,200.50").as_deref(), Some("\"฿\"#,##0.00"));
+        assert_eq!(fmt("6/12/2026").as_deref(), Some("d/m/yyyy"));
+        assert_eq!(fmt("1200"), None);
+        assert_eq!(fmt("hello"), None);
+        let money = cell_from_input(None, "-฿5").unwrap();
+        assert_eq!(money.value, Value::Number(-5.0));
+        assert_eq!(money.display().text, "-฿5");
+        let date = cell_from_input(None, "6/12/2026").unwrap();
+        assert_eq!(date.display().text, "6/12/2026");
+        assert_eq!(input_text(&date), "6/12/2026");
+        // A percentage cell keeps its format when a plain number is typed.
+        let pct = cell_from_input(Some(&cell_from_input(None, "50%").unwrap()), "0.25").unwrap();
+        assert_eq!(pct.display().text, "25%");
+        // Text format keeps everything as typed.
+        let mut text = Cell::new(Value::Text(String::new()));
+        text.style.format = Some("@".into());
+        let t = cell_from_input(Some(&text), "007").unwrap();
+        assert_eq!(t.value, Value::Text("007".into()));
+        assert_eq!(input_text(&t), "007");
     }
 
     #[test]
