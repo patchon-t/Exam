@@ -1,12 +1,14 @@
 //! Spreadsheet engine for Exam (Door for Penguin project).
 //!
 //! Holds the workbook (sheets and cells), reads and writes files (.xlsx is the
-//! default format), reads typed input and keeps undo history (`edit`), and
-//! turns cell positions into names. The formula engine arrives in step 4;
-//! until then formulas are kept as text with their last result.
+//! default format), reads typed input and keeps undo history (`edit`),
+//! calculates formulas (`formula`, and `Workbook::recalc`), and turns cell
+//! positions into names.
 
+mod calc;
 pub mod edit;
 pub mod file;
+pub mod formula;
 mod workbook;
 
 pub use file::{FileError, FileKind};

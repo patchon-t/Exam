@@ -131,7 +131,11 @@ impl Workbook {
         if sheets.is_empty() {
             sheets.push(Sheet::new("Sheet1"));
         }
-        Ok(Workbook { sheets })
+        let mut book = Workbook { sheets };
+        // Formulas Exam can calculate are calculated again; the others keep
+        // the result saved in the file.
+        book.recalc();
+        Ok(book)
     }
 
     /// Save as .xlsx.

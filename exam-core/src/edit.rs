@@ -114,9 +114,11 @@ pub fn cell_from_input(old: Option<&Cell>, text: &str) -> Option<Cell> {
             cell.formula = None;
         }
         Input::Formula(f) => {
-            // Not calculated yet: an empty result until the formula engine (step 4).
-            cell.value = Value::Text(String::new());
-            cell.formula = Some(f);
+            // Closing brackets and quotes are added, as Excel does. The result
+            // is filled in by `Workbook::recalc`; #NAME? stays if Exam cannot
+            // calculate the formula.
+            cell.value = Value::Error("#NAME?".into());
+            cell.formula = Some(crate::formula::complete(&f));
         }
     }
     Some(cell)
@@ -194,7 +196,11 @@ impl Workbook {
                 changes.push(Change { row, col, before, after });
             }
         }
-        (!changes.is_empty()).then_some(Edit { sheet, changes })
+        if changes.is_empty() {
+            return None;
+        }
+        self.recalc();
+        Some(Edit { sheet, changes })
     }
 
     fn apply(&mut self, edit: &Edit, forward: bool) {
@@ -245,6 +251,7 @@ impl History {
     pub fn undo(&mut self, book: &mut Workbook) -> Option<&Edit> {
         let e = self.undo.pop()?;
         book.apply(&e, false);
+        book.recalc();
         self.redo.push(e);
         self.redo.last()
     }
@@ -252,6 +259,7 @@ impl History {
     pub fn redo(&mut self, book: &mut Workbook) -> Option<&Edit> {
         let e = self.redo.pop()?;
         book.apply(&e, true);
+        book.recalc();
         self.undo.push(e);
         self.undo.last()
     }
@@ -262,14 +270,7 @@ pub fn to_tsv(sheet: &Sheet, c1: u32, r1: u32, c2: u32, r2: u32) -> String {
     let mut out = String::new();
     for r in r1..=r2 {
         let line: Vec<String> = (c1..=c2)
-            .map(|c| match sheet.get(r, c) {
-                // A formula not calculated yet copies as the formula.
-                Some(cell) if cell.formula.is_some() && cell.value == Value::Text(String::new()) => {
-                    cell.formula.clone().unwrap_or_default()
-                }
-                Some(cell) => cell.value.raw(),
-                None => String::new(),
-            })
+            .map(|c| sheet.get(r, c).map(|cell| cell.value.raw()).unwrap_or_default())
             .collect();
         out.push_str(&line.join("\t"));
         out.push('\n');

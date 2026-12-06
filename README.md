@@ -6,7 +6,7 @@ A spreadsheet app for Linux, with an Office-style ribbon. Exam is part of the **
 - **Look:** primary colour `#3FDE71`, Microsoft's open-source [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT), some painted with Excel-style colour
 - **Desktops:** its own style for GNOME, KDE Plasma, Xfce, Cinnamon, MATE, Budgie, elementary OS, COSMIC, LXQt, LXDE, Deepin, Hyprland, Sway, i3, niri and other tiling window managers
 - **Files:** Excel's **.xlsx is the default format**. Exam opens `.xlsx`, `.xlsm`, `.xlsb`, `.xls` and `.ods`, and always saves `.xlsx`
-- **Status:** you can type into cells, and open and save files. Formulas are kept but not calculated yet (that is step 4)
+- **Status:** type values and formulas, and open and save files. Formulas are calculated as you type. Formatting from the Home tab comes next
 
 ![Exam on GNOME](docs/screenshots/gnome-light.png)
 
@@ -64,13 +64,26 @@ It needs glibc 2.39 or newer (Ubuntu 24.04, Fedora 40, Debian 13, Arch and newer
 | Numbers | `1200`, `1,200.50`, `-3`, `(100)` (negative), `50%` (0.5), `1e6` |
 | TRUE / FALSE | `true`, `false` in any case |
 | Text that looks like a number | Start with an apostrophe: `'007` |
-| Formulas | Start with `=`. They are kept and saved, but calculated only from step 4 (shown in grey until then). Excel calculates them when it opens the file |
+| Formulas | Start with `=`, for example `=SUM(B2:B9)` or `=IF(E2>1000,"high","ok")`. See *Formulas* below |
 | Clear | Delete (bold and fill colour stay) |
 | Undo / Redo | Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) |
-| Copy / Cut / Paste | Ctrl+C / Ctrl+X / Ctrl+V, as tab-separated text, so you can paste to and from other spreadsheets and text editors. Cut clears the cells right away |
+| Copy / Cut / Paste | Ctrl+C / Ctrl+X / Ctrl+V. Inside Exam, formulas move with the cells (`=SUM(B2:D2)` pasted one row down becomes `=SUM(B3:D3)`; `$B$2` stays). To other apps it copies tab-separated text. Cut clears the cells right away |
 | Move faster | Ctrl+arrow (edge of the data), Home, Ctrl+Home, Ctrl+End, Page Up/Down, Ctrl+A (select all) |
 
-Thai and other languages work, including input methods (IBus, Fcitx). Closing a window, New and Open ask before throwing away changes you have not saved.
+Thai and other languages work, including input methods (IBus, Fcitx).
+
+## Formulas
+
+Formulas are calculated as soon as you press Enter, and every formula that depends on a changed cell follows.
+
+- **References:** `B2`, ranges `B2:D9`, other sheets `Savings!B2` or `'My sheet'!B2`, and `$B$2` to keep a reference fixed when copying.
+- **Operators:** `+ - * / ^`, `%`, `&` (join text), `= <> < > <= >=`, in Excel's order.
+- **Functions:** SUM, AVERAGE, MIN, MAX, COUNT, COUNTA, COUNTBLANK, PRODUCT, IF, IFERROR, AND, OR, NOT, ROUND, ROUNDUP, ROUNDDOWN, INT, ABS, MOD, POWER, SQRT, CONCAT, CONCATENATE, LEN, UPPER, LOWER.
+- **Point and click:** while typing a formula, click or drag over cells to put their reference in.
+- **AutoSum:** Alt+= (or AutoSum on the ribbon) adds up the numbers above or to the left. Its menu also has Average, Count Numbers, Max and Min. With a range selected, the results go under each column.
+- Missing closing brackets are added for you. A formula with a mistake stays in the cell and the status bar says what is wrong.
+- Errors: `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#NUM!`, and `#CIRC!` for a formula that refers to itself.
+- **Files from Excel:** a formula using a function Exam doesn't know yet (VLOOKUP, for example) keeps the result saved in the file. Typed in Exam, it shows `#NAME?` but is kept, and Excel calculates it when it opens the file. Closing a window, New and Open ask before throwing away changes you have not saved.
 
 ## Install, and open .xlsx files with Exam
 

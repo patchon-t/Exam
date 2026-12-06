@@ -337,8 +337,10 @@ pub fn build(app: &gtk::Application, profile: Profile, open_file: Option<PathBuf
         grid.connect_message(move |m| st.message(m));
         let g = grid.clone();
         formula.connect_activate(move |e| {
-            g.set_active_input(&e.text());
-            g.focus();
+            // A formula with a mistake stays in the formula bar to be fixed.
+            if g.set_active_input(&e.text()) {
+                g.focus();
+            }
         });
         let fkeys = gtk::EventControllerKey::new();
         let (g, fe, cn) = (grid.clone(), formula.clone(), content_now.clone());
@@ -364,8 +366,7 @@ pub fn build(app: &gtk::Application, profile: Profile, open_file: Option<PathBuf
         enter.connect_clicked(move |_| {
             if g.is_editing() {
                 g.commit_edit();
-            } else if fe.has_focus() {
-                g.set_active_input(&fe.text());
+            } else if fe.has_focus() && g.set_active_input(&fe.text()) {
                 g.focus();
             }
         });
@@ -384,10 +385,26 @@ pub fn build(app: &gtk::Application, profile: Profile, open_file: Option<PathBuf
 
     // Actions.
     let command = gio::SimpleAction::new("command", Some(glib::VariantTy::STRING));
-    let st = status.clone();
+    let (st, g) = (status.clone(), grid.clone());
     command.connect_activate(move |_, p| {
         let name: String = p.and_then(|v| v.get()).unwrap_or_default();
-        st.message(&format!("“{name}” is not ready yet. It arrives in a later step of the roadmap."));
+        // Ribbon commands that work already; the rest arrive in later steps.
+        match name.as_str() {
+            "Sum" | "AutoSum" => g.auto_function("SUM"),
+            "Average" => g.auto_function("AVERAGE"),
+            "Count Numbers" => g.auto_function("COUNT"),
+            "Max" => g.auto_function("MAX"),
+            "Min" => g.auto_function("MIN"),
+            "Cut (Ctrl+X)" => g.copy(true),
+            "Copy (Ctrl+C)" | "Copy" => g.copy(false),
+            "Paste" => g.paste(),
+            "Clear Contents" => g.clear_selection(),
+            _ => {
+                st.message(&format!("“{name}” is not ready yet. It arrives in a later step of the roadmap."));
+                return;
+            }
+        }
+        g.focus();
     });
     window.add_action(&command);
 

@@ -3,13 +3,14 @@
 //!
 //! Type to fill a cell (Enter, Tab or an arrow key keeps it, Esc cancels),
 //! F2 or a double-click edits what is there, Delete clears, Ctrl+Z undoes.
-//! Formulas are kept but not calculated until step 4.
+//! While typing a formula, clicking or dragging over cells puts their
+//! reference into it.
 
 use crate::theme;
 use exam_core::{
     column_name,
     edit::{self, Edit, History},
-    range_name, Cell, Sheet, Value, Workbook,
+    formula, range_name, Cell, Sheet, Value, Workbook,
 };
 use gtk::{gdk, glib, pango, prelude::*};
 use std::{cell::RefCell, rc::Rc};
@@ -52,6 +53,30 @@ struct State {
     zoom: f64,
     history: History,
     editing: Option<Editing>,
+    /// A reference being pointed at with the mouse while typing a formula.
+    point: Option<Point>,
+    /// True while the grid changes the editor's text itself.
+    programmatic: bool,
+    clip: Option<Clip>,
+}
+
+/// A reference put into a formula by clicking cells: where it is in the
+/// editor's text (in characters) and which cells it names.
+#[derive(Clone, Copy)]
+struct Point {
+    start: i32,
+    len: i32,
+    from: (usize, usize),
+    to: (usize, usize),
+    dragging: bool,
+}
+
+/// What was last copied in Exam, so pasting moves formulas the way Excel does.
+struct Clip {
+    text: String,
+    origin: (usize, usize),
+    cells: Vec<(usize, usize, Option<Cell>)>,
+    cut: bool,
 }
 
 /// A list of listeners for one kind of event.
@@ -159,6 +184,9 @@ impl GridView {
             zoom: 1.0,
             history: History::default(),
             editing: None,
+            point: None,
+            programmatic: false,
+            clip: None,
         }));
         let gv = GridView {
             widget,
@@ -201,19 +229,33 @@ impl GridView {
         let drag = gtk::GestureDrag::new();
         let me = gv.clone();
         drag.connect_drag_begin(move |_, x, y| {
+            let Some(cell) = me.hit(x, y) else { return };
+            if me.can_point() {
+                me.point_at(cell, cell, true);
+                return;
+            }
             me.commit_edit();
             me.area.grab_focus();
-            if let Some(cell) = me.hit(x, y) {
-                me.select(cell, cell);
-            }
+            me.select(cell, cell);
         });
         let me = gv.clone();
         drag.connect_drag_update(move |d, ox, oy| {
             if let Some((sx, sy)) = d.start_point() {
                 if let Some(cell) = me.hit(sx + ox, sy + oy) {
-                    let anchor = me.state.borrow().anchor;
-                    me.select(anchor, cell);
+                    let pointing = me.state.borrow().point.filter(|p| p.dragging);
+                    if let Some(p) = pointing {
+                        me.point_at(p.from, cell, true);
+                    } else if !me.is_editing() {
+                        let anchor = me.state.borrow().anchor;
+                        me.select(anchor, cell);
+                    }
                 }
+            }
+        });
+        let me = gv.clone();
+        drag.connect_drag_end(move |_, _, _| {
+            if let Some(p) = me.state.borrow_mut().point.as_mut() {
+                p.dragging = false;
             }
         });
         area.add_controller(drag);
@@ -257,6 +299,9 @@ impl GridView {
         editor.add_controller(ekeys);
         let me = gv.clone();
         editor.connect_changed(move |e| {
+            if !me.state.borrow().programmatic {
+                me.state.borrow_mut().point = None;
+            }
             if me.state.borrow().editing.is_some() {
                 me.fit_editor();
                 for f in me.callbacks.edit_text.borrow().iter() {
@@ -489,6 +534,10 @@ impl GridView {
         let ctrl = mods.contains(gdk::ModifierType::CONTROL_MASK);
         let alt = mods.contains(gdk::ModifierType::ALT_MASK);
         if alt {
+            if key == gdk::Key::equal {
+                self.auto_function("SUM");
+                return glib::Propagation::Stop;
+            }
             return glib::Propagation::Proceed;
         }
         if ctrl {
@@ -687,8 +736,9 @@ impl GridView {
         match key {
             gdk::Key::Escape => self.cancel_edit(),
             gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::Tab | gdk::Key::ISO_Left_Tab => {
-                self.finish_edit(true);
-                self.advance(key, shift);
+                if self.try_finish_edit() {
+                    self.advance(key, shift);
+                }
             }
             gdk::Key::F2 => {
                 // Switch between Enter and Edit mode, as in Excel.
@@ -697,24 +747,38 @@ impl GridView {
                 }
             }
             gdk::Key::Left | gdk::Key::Right | gdk::Key::Up | gdk::Key::Down if mode == Mode::Enter && !ctrl => {
-                self.finish_edit(true);
-                let (c, r) = self.state.borrow().anchor;
-                self.move_to(step((c, r), key), false);
+                if self.try_finish_edit() {
+                    let (c, r) = self.state.borrow().anchor;
+                    self.move_to(step((c, r), key), false);
+                }
             }
             _ => return glib::Propagation::Proceed,
         }
         glib::Propagation::Stop
     }
 
-    /// Keep what was typed. Returns false if nothing was being edited.
+    /// Keep what was typed (a formula with a mistake is kept too, showing
+    /// #NAME?). Returns false if nothing was being edited.
     pub fn commit_edit(&self) -> bool {
         self.finish_edit(true)
+    }
+
+    /// Enter or Tab: keep what was typed, but stay in the cell if a formula
+    /// has a mistake, and say what it is. Returns true if the edit is done.
+    fn try_finish_edit(&self) -> bool {
+        if let Err(m) = check_formula(&self.editor.text()) {
+            self.message(&format!("This formula has a mistake: {m}"));
+            return false;
+        }
+        self.finish_edit(true);
+        true
     }
 
     fn finish_edit(&self, refocus: bool) -> bool {
         let Some(editing) = self.state.borrow_mut().editing.take() else {
             return false;
         };
+        self.state.borrow_mut().point = None;
         let text = self.editor.text().to_string();
         self.editor.set_visible(false);
         if refocus {
@@ -730,6 +794,7 @@ impl GridView {
     }
 
     pub fn cancel_edit(&self) {
+        self.state.borrow_mut().point = None;
         if self.state.borrow_mut().editing.take().is_some() {
             self.editor.set_visible(false);
             self.area.grab_focus();
@@ -738,11 +803,17 @@ impl GridView {
         }
     }
 
-    /// Put `text` into the active cell (from the formula bar).
-    pub fn set_active_input(&self, text: &str) {
+    /// Put `text` into the active cell (from the formula bar). Returns false,
+    /// changing nothing, if it is a formula with a mistake.
+    pub fn set_active_input(&self, text: &str) -> bool {
+        if let Err(m) = check_formula(text) {
+            self.message(&format!("This formula has a mistake: {m}"));
+            return false;
+        }
         self.cancel_edit();
         let cell = self.state.borrow().anchor;
         self.write_input(cell, text);
+        true
     }
 
     fn write_input(&self, (c, r): (usize, usize), text: &str) {
@@ -753,10 +824,144 @@ impl GridView {
             let new = edit::cell_from_input(old.as_ref(), text);
             book.set_cells(s.sheet, vec![(r as u32, c as u32, new)])
         };
-        if matches!(edit::parse_input(text), edit::Input::Formula(_)) {
-            self.message("Formulas are kept and saved, and calculated from step 4. Excel calculates them when it opens the file.");
-        }
         self.push(edit);
+        self.explain_result((c, r), text);
+    }
+
+    /// After a formula is entered: say why it shows an error Exam caused.
+    fn explain_result(&self, (c, r): (usize, usize), text: &str) {
+        let edit::Input::Formula(f) = edit::parse_input(text) else { return };
+        let value = {
+            let s = self.state.borrow();
+            let book = s.book.borrow();
+            book.sheets
+                .get(s.sheet)
+                .and_then(|sh| sh.get(r as u32, c as u32))
+                .map(|c| c.value.clone())
+        };
+        let unknown = formula::parse(&formula::complete(&f))
+            .map(|e| formula::unknown_functions(&e))
+            .unwrap_or_default();
+        if !unknown.is_empty() {
+            self.message(&format!(
+                "Exam can't calculate {} yet, so the cell shows #NAME?. The formula is kept, and Excel calculates it when it opens the file.",
+                unknown.join(", ")
+            ));
+        } else if value == Some(Value::Error(formula::CIRCULAR.into())) {
+            self.message("This formula refers to its own cell, directly or through other cells (a circular reference).");
+        }
+    }
+
+    // ----- Pointing at cells while typing a formula -------------------------
+
+    /// True if a click now should put a reference into the formula being typed:
+    /// the text is a formula and the caret is after an operator, a bracket or a
+    /// comma, or right after a reference put in by clicking.
+    fn can_point(&self) -> bool {
+        if !self.is_editing() {
+            return false;
+        }
+        let text = self.editor.text();
+        if !text.starts_with('=') {
+            return false;
+        }
+        let pos = self.editor.position();
+        if let Some(p) = self.state.borrow().point {
+            if p.start + p.len == pos {
+                return true;
+            }
+        }
+        let before: String = text.chars().take(pos.max(0) as usize).collect();
+        before.trim_end().chars().last().is_some_and(|c| "=(,;+-*/^&<>:".contains(c))
+    }
+
+    /// Put the reference for `from`..`to` into the formula at the caret,
+    /// replacing the one put in by the previous click.
+    fn point_at(&self, from: (usize, usize), to: (usize, usize), dragging: bool) {
+        let name = range_name(from, to);
+        let previous = self.state.borrow().point;
+        let mut start = self.editor.position();
+        self.state.borrow_mut().programmatic = true;
+        if let Some(p) = previous.filter(|p| p.start + p.len == start) {
+            self.editor.delete_text(p.start, p.start + p.len);
+            start = p.start;
+        }
+        let mut pos = start;
+        self.editor.insert_text(&name, &mut pos);
+        self.editor.set_position(pos);
+        self.state.borrow_mut().programmatic = false;
+        self.state.borrow_mut().point = Some(Point {
+            start,
+            len: name.chars().count() as i32,
+            from,
+            to,
+            dragging,
+        });
+        self.editor.grab_focus_without_selecting();
+        self.area.queue_draw();
+    }
+
+    /// AutoSum (Alt+=) and its menu: SUM, AVERAGE, COUNT, MAX or MIN of the
+    /// numbers above the active cell (or to its left). With a range selected,
+    /// the result goes under each column.
+    pub fn auto_function(&self, func: &str) {
+        self.commit_edit();
+        let (c1, r1, c2, r2) = self.selection();
+        let sheet_cells = {
+            let s = self.state.borrow();
+            let book = s.book.borrow();
+            book.sheets.get(s.sheet).cloned().unwrap_or_default()
+        };
+        let is_number =
+            |c: usize, r: usize| matches!(sheet_cells.get(r as u32, c as u32), Some(cell) if matches!(cell.value, Value::Number(_)));
+        if c1 != c2 || r1 != r2 {
+            if r2 + 1 >= ROWS {
+                return;
+            }
+            let cells: Vec<_> = (c1..=c2)
+                .filter(|&c| (r1..=r2).any(|r| is_number(c, r)))
+                .map(|c| {
+                    let text = format!("={func}({})", range_name((c, r1), (c, r2)));
+                    (
+                        r2 as u32 + 1,
+                        c as u32,
+                        edit::cell_from_input(sheet_cells.get(r2 as u32 + 1, c as u32), &text),
+                    )
+                })
+                .collect();
+            let edit = {
+                let s = self.state.borrow();
+                let mut book = s.book.borrow_mut();
+                book.set_cells(s.sheet, cells)
+            };
+            self.push(edit);
+            return;
+        }
+        let (c, r) = (c1, r1);
+        // The block of numbers right above, or else right to the left.
+        let mut top = r;
+        while top > 0 && is_number(c, top - 1) {
+            top -= 1;
+        }
+        let range = if top < r {
+            Some(((c, top), (c, r - 1)))
+        } else {
+            let mut left = c;
+            while left > 0 && is_number(left - 1, r) {
+                left -= 1;
+            }
+            (left < c).then(|| ((left, r), (c - 1, r)))
+        };
+        let prefix = format!("={func}(");
+        self.begin_edit(Some(&prefix), Mode::Edit);
+        if let Some((from, to)) = range {
+            self.point_at(from, to, false);
+        }
+        self.state.borrow_mut().programmatic = true;
+        let mut pos = self.editor.position();
+        self.editor.insert_text(")", &mut pos);
+        self.state.borrow_mut().programmatic = false;
+        self.message("Press Enter to keep the formula, or drag over other cells to change the range.");
     }
 
     fn push(&self, edit: Option<Edit>) {
@@ -846,6 +1051,25 @@ impl GridView {
             }
         };
         self.area.clipboard().set_text(&text);
+        let cells = {
+            let s = self.state.borrow();
+            let book = s.book.borrow();
+            let mut v = Vec::new();
+            if let Some(sheet) = book.sheets.get(s.sheet) {
+                for r in r1..=r2 {
+                    for c in c1..=c2 {
+                        v.push((c - c1, r - r1, sheet.get(r as u32, c as u32).cloned()));
+                    }
+                }
+            }
+            v
+        };
+        self.state.borrow_mut().clip = Some(Clip {
+            text: text.clone(),
+            origin: (c1, r1),
+            cells,
+            cut,
+        });
         let n = (c2 - c1 + 1) * (r2 - r1 + 1);
         if cut {
             self.clear_selection();
@@ -867,11 +1091,14 @@ impl GridView {
                     return;
                 }
             };
+            let (c1, r1, _, _) = me.selection();
+            if me.paste_own(&text, (c1, r1)) {
+                return;
+            }
             let rows = edit::from_tsv(&text);
             if rows.is_empty() {
                 return;
             }
-            let (c1, r1, _, _) = me.selection();
             let edit = {
                 let s = me.state.borrow();
                 let mut book = s.book.borrow_mut();
@@ -894,6 +1121,40 @@ impl GridView {
             me.push(edit);
             me.select((c1, r1), end);
         });
+    }
+
+    /// Paste cells copied in Exam: formulas move with the cells (copy) or stay
+    /// as they were (cut), and bold and fill colour come along.
+    fn paste_own(&self, text: &str, (c1, r1): (usize, usize)) -> bool {
+        let edit = {
+            let s = self.state.borrow();
+            let Some(clip) = s.clip.as_ref().filter(|c| c.text == text) else {
+                return false;
+            };
+            let (dc, dr) = (c1 as i64 - clip.origin.0 as i64, r1 as i64 - clip.origin.1 as i64);
+            let cells: Vec<_> = clip
+                .cells
+                .iter()
+                .filter(|(x, y, _)| c1 + x < COLS && r1 + y < ROWS)
+                .map(|(x, y, cell)| {
+                    let cell = cell.clone().map(|mut cell| {
+                        if let (Some(f), false) = (&cell.formula, clip.cut) {
+                            cell.formula = Some(formula::shift(f, dc, dr));
+                        }
+                        cell
+                    });
+                    ((r1 + y) as u32, (c1 + x) as u32, cell)
+                })
+                .collect();
+            let w = clip.cells.iter().map(|c| c.0).max().unwrap_or(0);
+            let h = clip.cells.iter().map(|c| c.1).max().unwrap_or(0);
+            let mut book = s.book.borrow_mut();
+            (book.set_cells(s.sheet, cells), ((c1 + w).min(COLS - 1), (r1 + h).min(ROWS - 1)))
+        };
+        let (edit, end) = edit;
+        self.push(edit);
+        self.select((c1, r1), end);
+        true
     }
 
     // ----- Editor placement -----------------------------------------------
@@ -1019,33 +1280,19 @@ impl GridView {
         let mut fd_bold = fd.clone();
         fd_bold.set_weight(pango::Weight::Bold);
         let pad = 6.0 * s.zoom;
-        let mut fd_formula = fd.clone();
-        fd_formula.set_style(pango::Style::Italic);
         let editing = s.editing.as_ref().map(|e| e.cell);
         for (i, ((c, r), cell)) in visible.iter().enumerate() {
             if editing == Some((*c, *r)) {
                 continue;
             }
-            // A typed formula is not calculated until step 4: show it in grey.
-            let pending = cell.formula.is_some() && cell.value == Value::Text(String::new());
-            let text = if pending {
-                cell.formula.clone().unwrap_or_default()
-            } else {
-                cell.value.display()
-            };
+            let text = cell.value.display();
             if text.is_empty() {
                 continue;
             }
             let right = matches!(cell.value, Value::Number(_));
             let center = matches!(cell.value, Value::Bool(_) | Value::Error(_));
             let layout = area.create_pango_layout(Some(&text));
-            layout.set_font_description(Some(if pending {
-                &fd_formula
-            } else if cell.bold {
-                &fd_bold
-            } else {
-                &fd
-            }));
+            layout.set_font_description(Some(if cell.bold { &fd_bold } else { &fd }));
             let (tw, th) = layout.pixel_size();
             let x = if right {
                 x_of(*c) + cw - pad - tw as f64
@@ -1065,10 +1312,27 @@ impl GridView {
             let spill = if right || center { cw } else { (next_x - x_of(*c)).max(cw) };
             cr.rectangle(x_of(*c), y_of(*r), spill, rh);
             cr.clip();
-            set(if pending { col.muted } else { col.text });
+            set(col.text);
             cr.move_to(x, y);
             pangocairo::functions::show_layout(cr, &layout);
             cr.restore().ok();
+        }
+
+        // The cells being pointed at while typing a formula: a dashed border.
+        if let Some(p) = s.point {
+            let (pc1, pr1) = (p.from.0.min(p.to.0), p.from.1.min(p.to.1));
+            let (pc2, pr2) = (p.from.0.max(p.to.0), p.from.1.max(p.to.1));
+            cr.set_source_rgb(ACCENT.0 * 0.7, ACCENT.1 * 0.7, ACCENT.2 * 0.7);
+            cr.set_line_width(2.0);
+            cr.set_dash(&[5.0, 3.0], 0.0);
+            cr.rectangle(
+                x_of(pc1).round() + 1.0,
+                y_of(pr1).round() + 1.0,
+                ((pc2 - pc1 + 1) as f64 * cw).round() - 2.0,
+                ((pr2 - pr1 + 1) as f64 * rh).round() - 2.0,
+            );
+            let _ = cr.stroke();
+            cr.set_dash(&[], 0.0);
         }
 
         // Active cell border and fill handle.
@@ -1136,6 +1400,15 @@ impl GridView {
         cr.move_to(HEAD_W - 0.5, 0.0);
         cr.line_to(HEAD_W - 0.5, h);
         let _ = cr.stroke();
+    }
+}
+
+/// Ok unless `text` is a formula that cannot be read (after the closing
+/// brackets Excel would add); the error says what is wrong.
+fn check_formula(text: &str) -> Result<(), String> {
+    match edit::parse_input(text) {
+        edit::Input::Formula(f) => formula::parse(&formula::complete(&f)).map(|_| ()),
+        _ => Ok(()),
     }
 }
 
