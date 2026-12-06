@@ -53,8 +53,13 @@ fn quick_access() -> gtk::Box {
     let save = icon_button("save", "Save (Ctrl+S)", None);
     save.set_action_name(Some("win.save"));
     bx.append(&save);
-    bx.append(&icon_button("undo", "Undo (Ctrl+Z)", Some("Undo")));
-    bx.append(&icon_button("redo", "Redo (Ctrl+Y)", Some("Redo")));
+    for (icon, tip, action) in [("undo", "Undo (Ctrl+Z)", "win.undo"), ("redo", "Redo (Ctrl+Y)", "win.redo")] {
+        let b = icon_button(icon, tip, None);
+        b.set_action_name(Some(action));
+        // Keep the keyboard focus in the cell being edited.
+        b.set_focus_on_click(false);
+        bx.append(&b);
+    }
     bx
 }
 
@@ -233,13 +238,16 @@ pub fn build(app: &gtk::Application, profile: Profile, open_file: Option<PathBuf
     name_box.set_width_chars(9);
     name_box.add_css_class("name-box");
     name_box.set_tooltip_text(Some("Name box: type a cell such as C12 and press Enter"));
-    let cancel = icon_button("close", "Cancel (Esc)", Some("Cancel edit"));
-    let enter = icon_button("enter", "Enter", Some("Enter"));
+    let cancel = icon_button("close", "Cancel (Esc)", None);
+    let enter = icon_button("enter", "Enter", None);
+    cancel.set_focus_on_click(false);
+    enter.set_focus_on_click(false);
     let fx = icon_button("fx", "Insert function", Some("Insert Function"));
     fx.add_css_class("fx-button");
     let formula = gtk::Entry::new();
     formula.set_hexpand(true);
     formula.add_css_class("formula-entry");
+    formula.set_tooltip_text(Some("Type a value or formula for the active cell, then press Enter"));
     for wdg in [
         name_box.upcast_ref::<gtk::Widget>(),
         cancel.upcast_ref(),
@@ -270,11 +278,22 @@ pub fn build(app: &gtk::Application, profile: Profile, open_file: Option<PathBuf
     sheet_page.append(&status.root);
 
     // Selection → name box, formula bar and status bar.
+    let content_now = Rc::new(RefCell::new(String::new()));
     {
-        let (nb, fe, st) = (name_box.clone(), formula.clone(), status.stats.clone());
+        let (nb, fe, st, mode, cn) = (
+            name_box.clone(),
+            formula.clone(),
+            status.stats.clone(),
+            status.mode.clone(),
+            content_now.clone(),
+        );
         grid.connect_selection_changed(move |info| {
             nb.set_text(&info.name);
             fe.set_text(&info.content);
+            *cn.borrow_mut() = info.content.clone();
+            if mode.text() == "Enter" {
+                mode.set_text("Ready");
+            }
             if info.count > 0 {
                 let avg = info.sum / info.count as f64;
                 st.set_markup(&format!(
@@ -306,6 +325,52 @@ pub fn build(app: &gtk::Application, profile: Profile, open_file: Option<PathBuf
             }
         });
     }
+    // Typing: the formula bar shows what is typed in the cell, and Enter in
+    // the formula bar puts its text into the active cell.
+    {
+        let (fe, mode) = (formula.clone(), status.mode.clone());
+        grid.connect_edit_text(move |t| {
+            fe.set_text(t);
+            mode.set_text("Enter");
+        });
+        let st = status.clone();
+        grid.connect_message(move |m| st.message(m));
+        let g = grid.clone();
+        formula.connect_activate(move |e| {
+            // A formula with a mistake stays in the formula bar to be fixed.
+            if g.set_active_input(&e.text()) {
+                g.focus();
+            }
+        });
+        let fkeys = gtk::EventControllerKey::new();
+        let (g, fe, cn) = (grid.clone(), formula.clone(), content_now.clone());
+        fkeys.connect_key_pressed(move |_, key, _, _| {
+            if key == gtk::gdk::Key::Escape {
+                fe.set_text(&cn.borrow());
+                g.focus();
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        formula.add_controller(fkeys);
+        let (g, fe, cn) = (grid.clone(), formula.clone(), content_now.clone());
+        cancel.connect_clicked(move |_| {
+            if g.is_editing() {
+                g.cancel_edit();
+            } else {
+                fe.set_text(&cn.borrow());
+                g.focus();
+            }
+        });
+        let (g, fe) = (grid.clone(), formula.clone());
+        enter.connect_clicked(move |_| {
+            if g.is_editing() {
+                g.commit_edit();
+            } else if fe.has_focus() && g.set_active_input(&fe.text()) {
+                g.focus();
+            }
+        });
+    }
 
     // Main area and File view.
     let stack = gtk::Stack::new();
@@ -320,25 +385,47 @@ pub fn build(app: &gtk::Application, profile: Profile, open_file: Option<PathBuf
 
     // Actions.
     let command = gio::SimpleAction::new("command", Some(glib::VariantTy::STRING));
-    let st = status.clone();
+    let (st, g) = (status.clone(), grid.clone());
     command.connect_activate(move |_, p| {
         let name: String = p.and_then(|v| v.get()).unwrap_or_default();
-        st.message(&format!("“{name}” is not ready yet. It arrives in a later step of the roadmap."));
+        // Ribbon commands that work already; the rest arrive in later steps.
+        match name.as_str() {
+            "Sum" | "AutoSum" => g.auto_function("SUM"),
+            "Average" => g.auto_function("AVERAGE"),
+            "Count Numbers" => g.auto_function("COUNT"),
+            "Max" => g.auto_function("MAX"),
+            "Min" => g.auto_function("MIN"),
+            "Cut (Ctrl+X)" => g.copy(true),
+            "Copy (Ctrl+C)" | "Copy" => g.copy(false),
+            "Paste" => g.paste(),
+            "Clear Contents" => g.clear_selection(),
+            _ => {
+                st.message(&format!("“{name}” is not ready yet. It arrives in a later step of the roadmap."));
+                return;
+            }
+        }
+        g.focus();
     });
     window.add_action(&command);
 
+    // Esc leaves the File view. It is only enabled there, so in the sheet
+    // Esc still reaches the cell editor and the formula bar.
+    let back = gio::SimpleAction::new("back", None);
+    back.set_enabled(false);
     let file = gio::SimpleAction::new("file", None);
-    let (s, tabs) = (stack.clone(), ribbon.tab_bar.clone());
+    let (s, tabs, b, g) = (stack.clone(), ribbon.tab_bar.clone(), back.clone(), grid.clone());
     file.connect_activate(move |_, _| {
+        g.commit_edit();
+        b.set_enabled(true);
         file_view.refresh();
         s.set_visible_child_name("file");
         tabs.set_visible(false);
     });
     window.add_action(&file);
 
-    let back = gio::SimpleAction::new("back", None);
     let (s, tabs, g) = (stack.clone(), ribbon.tab_bar.clone(), grid.clone());
-    back.connect_activate(move |_, _| {
+    back.connect_activate(move |b, _| {
+        b.set_enabled(false);
         s.set_visible_child_name("sheet");
         tabs.set_visible(true);
         g.focus();
@@ -377,8 +464,49 @@ pub fn build(app: &gtk::Application, profile: Profile, open_file: Option<PathBuf
     app.set_accels_for_action("win.open", &["<Control>o"]);
     app.set_accels_for_action("win.save", &["<Control>s"]);
     app.set_accels_for_action("win.save-as", &["<Control><Shift>s"]);
-    app.set_accels_for_action("win.command::Undo", &["<Control>z"]);
-    app.set_accels_for_action("win.command::Redo", &["<Control>y", "<Control><Shift>z"]);
+    // Undo and redo. Ctrl+Z and Ctrl+Y are handled by the grid itself, so in
+    // the formula bar and the cell editor they undo typing instead.
+    let undo = gio::SimpleAction::new("undo", None);
+    let redo = gio::SimpleAction::new("redo", None);
+    let g = grid.clone();
+    undo.connect_activate(move |_, _| g.undo());
+    let g = grid.clone();
+    redo.connect_activate(move |_, _| g.redo());
+    undo.set_enabled(false);
+    redo.set_enabled(false);
+    let (g, u, r) = (grid.clone(), undo.clone(), redo.clone());
+    let update_history = move || {
+        u.set_enabled(g.can_undo());
+        r.set_enabled(g.can_redo());
+    };
+    let uh = update_history.clone();
+    grid.connect_changed(uh);
+    // New and Open clear the history: the selection moves to A1 then.
+    grid.connect_selection_changed(move |_| update_history());
+    window.add_action(&undo);
+    window.add_action(&redo);
+
+    let close = gio::SimpleAction::new("close", None);
+    let w = window.clone();
+    close.connect_activate(move |_, _| w.close());
+    window.add_action(&close);
+    app.set_accels_for_action("win.close", &["<Control>w"]);
+
+    // Ask before closing a window with unsaved changes.
+    let d = doc.clone();
+    window.connect_close_request(move |w| {
+        if !d.is_modified() && !d.commit_pending_edit() {
+            return glib::Propagation::Proceed;
+        }
+        let (d, w) = (d.clone(), w.clone());
+        glib::spawn_future_local(async move {
+            if d.confirm_discard().await {
+                d.forget_changes();
+                w.close();
+            }
+        });
+        glib::Propagation::Stop
+    });
 
     if let Some(path) = open_file {
         doc.open_path(path);

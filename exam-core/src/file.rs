@@ -131,7 +131,11 @@ impl Workbook {
         if sheets.is_empty() {
             sheets.push(Sheet::new("Sheet1"));
         }
-        Ok(Workbook { sheets })
+        let mut book = Workbook { sheets };
+        // Formulas Exam can calculate are calculated again; the others keep
+        // the result saved in the file.
+        book.recalc();
+        Ok(book)
     }
 
     /// Save as .xlsx.
@@ -159,6 +163,8 @@ impl Workbook {
                     continue;
                 }
                 match &cell.value {
+                    // A formatted cell with nothing in it.
+                    Value::Text(t) if t.is_empty() => ws.write_blank(r, col, &format)?,
                     Value::Text(t) => ws.write_string_with_format(r, col, t, &format)?,
                     Value::Number(n) => ws.write_number_with_format(r, col, *n, &format)?,
                     Value::Bool(b) => ws.write_boolean_with_format(r, col, *b, &format)?,

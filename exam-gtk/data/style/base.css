@@ -217,3 +217,17 @@ window.exam button:focus-visible, window.exam checkbutton:focus-visible check { 
 /* Window buttons: neutral defaults; desktop files restyle them. */
 windowcontrols button { color: @exam_fg; }
 windowcontrols button image { color: @exam_fg; }
+
+/* The editor that opens over a cell when you type. */
+window.exam entry.cell-editor {
+  min-height: 0;
+  padding: 0 5px;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  outline: none;
+  background-color: @exam_view;
+  color: @exam_fg;
+  box-shadow: inset 0 0 0 2px @exam_accent_ink;
+}
+window.exam entry.cell-editor > text { min-height: 0; }

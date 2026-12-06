@@ -34,6 +34,7 @@ Options:
                       none    (no title bar or window buttons)
   --dark, --light     Force dark or light mode (default: follow the system)
   --print-desktop     Print the detected desktop and style, then exit
+  -V, --version       Show the version
   -h, --help          Show this help
 
 The same settings can be given as environment variables:
@@ -82,6 +83,10 @@ fn parse_args() -> Result<Options, String> {
             "--dark" => o.scheme = theme::Scheme::Dark,
             "--light" => o.scheme = theme::Scheme::Light,
             "--print-desktop" => o.print_desktop = true,
+            "-V" | "--version" => {
+                println!("Exam {}", env!("CARGO_PKG_VERSION"));
+                std::process::exit(0);
+            }
             "-h" | "--help" => {
                 print!("{HELP}");
                 std::process::exit(0);

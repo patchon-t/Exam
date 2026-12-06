@@ -26,6 +26,8 @@ pub struct Document {
     trusted: Cell<bool>,
     busy: Cell<bool>,
     untitled: Cell<u32>,
+    /// Changed since it was opened or last saved.
+    modified: Cell<bool>,
 }
 
 impl Document {
@@ -50,10 +52,40 @@ impl Document {
             trusted: Cell::new(true),
             busy: Cell::new(false),
             untitled: Cell::new(0),
+            modified: Cell::new(false),
         });
         doc.rebuild_tabs();
         doc.update_title("Not saved");
+        let d = Rc::downgrade(&doc);
+        doc.grid.connect_changed(move || {
+            if let Some(d) = d.upgrade() {
+                if !d.modified.replace(true) {
+                    d.update_title("Edited, not saved");
+                }
+            }
+        });
+        // Undo on another sheet: show that sheet's tab.
+        let d = Rc::downgrade(&doc);
+        doc.grid.connect_show_sheet(move |i| {
+            if let Some(t) = d.upgrade().and_then(|d| d.tabs.borrow().get(i).cloned()) {
+                t.set_active(true);
+            }
+        });
         doc
+    }
+
+    pub fn is_modified(&self) -> bool {
+        self.modified.get()
+    }
+
+    /// Keep a cell that is still being typed in. Returns true if that changed something.
+    pub fn commit_pending_edit(&self) -> bool {
+        self.grid.commit_edit() && self.modified.get()
+    }
+
+    /// The user chose not to save: closing should not ask again.
+    pub fn forget_changes(&self) {
+        self.modified.set(false);
     }
 
     fn window(&self) -> Option<gtk::ApplicationWindow> {
@@ -143,6 +175,7 @@ impl Document {
         *self.path.borrow_mut() = path;
         *self.name.borrow_mut() = name;
         self.trusted.set(trusted);
+        self.modified.set(false);
         self.rebuild_tabs();
         self.grid.reload();
         self.update_title(state);
@@ -152,20 +185,57 @@ impl Document {
     }
 
     pub fn new_blank(self: &Rc<Self>) {
-        let n = self.untitled.get() + 1;
-        self.untitled.set(n);
-        self.replace(Workbook::blank(), None, format!("Book{n}"), true, "Not saved");
-        (self.message)("New workbook. Save keeps it as an Excel workbook (.xlsx).");
+        let doc = self.clone();
+        glib::spawn_future_local(async move {
+            if !doc.confirm_discard().await {
+                return;
+            }
+            let n = doc.untitled.get() + 1;
+            doc.untitled.set(n);
+            doc.replace(Workbook::blank(), None, format!("Book{n}"), true, "Not saved");
+            (doc.message)("New workbook. Save keeps it as an Excel workbook (.xlsx).");
+        });
     }
 
     pub fn new_sample(self: &Rc<Self>) {
-        self.replace(Workbook::sample(), None, "Budget 2027".into(), true, "Not saved");
+        let doc = self.clone();
+        glib::spawn_future_local(async move {
+            if doc.confirm_discard().await {
+                doc.replace(Workbook::sample(), None, "Budget 2027".into(), true, "Not saved");
+            }
+        });
+    }
+
+    /// If there are unsaved changes, ask whether to save them first.
+    /// Returns false if the user cancelled (or saving failed).
+    pub async fn confirm_discard(self: &Rc<Self>) -> bool {
+        self.grid.commit_edit();
+        if !self.modified.get() {
+            return true;
+        }
+        let Some(window) = self.window() else { return true };
+        let ask = gtk::AlertDialog::builder()
+            .modal(true)
+            .message(format!("Save changes to “{}”?", self.name.borrow()))
+            .detail("Your changes are lost if you don't save them.")
+            .buttons(["Cancel", "Don't Save", "Save"])
+            .cancel_button(0)
+            .default_button(2)
+            .build();
+        match ask.choose_future(Some(&window)).await {
+            Ok(1) => true,
+            Ok(2) => self.save_async().await,
+            _ => false,
+        }
     }
 
     /// Ask for a file to open.
     pub fn open(self: &Rc<Self>) {
         let doc = self.clone();
         glib::spawn_future_local(async move {
+            if !doc.confirm_discard().await {
+                return;
+            }
             let Some(window) = doc.window() else { return };
             let filters = gio::ListStore::new::<gtk::FileFilter>();
             let all = gtk::FileFilter::new();
@@ -191,14 +261,23 @@ impl Document {
             }
             if let Ok(file) = dialog.open_future(Some(&window)).await {
                 if let Some(path) = file.path() {
-                    doc.open_path(path);
+                    doc.load(path);
                 }
             }
         });
     }
 
-    /// Open a file (from the Open dialog, the recent list or the command line).
+    /// Open a file from the recent list or the command line.
     pub fn open_path(self: &Rc<Self>, path: PathBuf) {
+        let doc = self.clone();
+        glib::spawn_future_local(async move {
+            if doc.confirm_discard().await {
+                doc.load(path);
+            }
+        });
+    }
+
+    fn load(self: &Rc<Self>, path: PathBuf) {
         if self.busy.replace(true) {
             return;
         }
@@ -230,44 +309,49 @@ impl Document {
     pub fn save(self: &Rc<Self>) {
         let doc = self.clone();
         glib::spawn_future_local(async move {
-            let path = doc.path.borrow().clone();
-            let Some(path) = path.filter(|p| FileKind::from_path(p).is_some_and(FileKind::can_save)) else {
-                doc.save_as_async().await;
-                return;
-            };
-            if !doc.trusted.get() {
-                let Some(window) = doc.window() else { return };
-                let ask = gtk::AlertDialog::builder()
-                    .modal(true)
-                    .message(format!("Save over “{}”?", file_name(&path)))
-                    .detail(
-                        "Exam keeps sheet names, values, formulas, bold text and fill colours. \
-                         Other formatting, charts, pictures and comments in this file are not kept yet.",
-                    )
-                    .buttons(["Cancel", "Save a Copy…", "Save"])
-                    .cancel_button(0)
-                    .default_button(1)
-                    .build();
-                match ask.choose_future(Some(&window)).await {
-                    Ok(2) => {}
-                    Ok(1) => {
-                        doc.save_as_async().await;
-                        return;
-                    }
-                    _ => return,
-                }
-            }
-            doc.write(path).await;
+            doc.save_async().await;
         });
     }
 
     pub fn save_as(self: &Rc<Self>) {
         let doc = self.clone();
-        glib::spawn_future_local(async move { doc.save_as_async().await });
+        glib::spawn_future_local(async move {
+            doc.save_as_async().await;
+        });
     }
 
-    async fn save_as_async(self: &Rc<Self>) {
-        let Some(window) = self.window() else { return };
+    /// Returns true if the workbook was saved.
+    async fn save_async(self: &Rc<Self>) -> bool {
+        self.grid.commit_edit();
+        let path = self.path.borrow().clone();
+        let Some(path) = path.filter(|p| FileKind::from_path(p).is_some_and(FileKind::can_save)) else {
+            return self.save_as_async().await;
+        };
+        if !self.trusted.get() {
+            let Some(window) = self.window() else { return false };
+            let ask = gtk::AlertDialog::builder()
+                .modal(true)
+                .message(format!("Save over “{}”?", file_name(&path)))
+                .detail(
+                    "Exam keeps sheet names, values, formulas, bold text and fill colours. \
+                     Other formatting, charts, pictures and comments in this file are not kept yet.",
+                )
+                .buttons(["Cancel", "Save a Copy…", "Save"])
+                .cancel_button(0)
+                .default_button(1)
+                .build();
+            match ask.choose_future(Some(&window)).await {
+                Ok(2) => {}
+                Ok(1) => return self.save_as_async().await,
+                _ => return false,
+            }
+        }
+        self.write(path).await
+    }
+
+    async fn save_as_async(self: &Rc<Self>) -> bool {
+        self.grid.commit_edit();
+        let Some(window) = self.window() else { return false };
         let filters = gio::ListStore::new::<gtk::FileFilter>();
         let xlsx = xlsx_filter();
         filters.append(&xlsx);
@@ -286,9 +370,9 @@ impl Document {
             dialog.set_initial_folder(Some(&gio::File::for_path(dir)));
         }
         let Ok(file) = dialog.save_future(Some(&window)).await else {
-            return;
+            return false;
         };
-        let Some(chosen) = file.path() else { return };
+        let Some(chosen) = file.path() else { return false };
         let path = with_xlsx_extension(&chosen);
         // The dialog asked about replacing `chosen`; ask again if we changed the name.
         if path != chosen && path.exists() {
@@ -300,15 +384,15 @@ impl Document {
                 .default_button(0)
                 .build();
             if ask.choose_future(Some(&window)).await != Ok(1) {
-                return;
+                return false;
             }
         }
-        self.write(path).await;
+        self.write(path).await
     }
 
-    async fn write(self: &Rc<Self>, path: PathBuf) {
+    async fn write(self: &Rc<Self>, path: PathBuf) -> bool {
         if self.busy.replace(true) {
-            return;
+            return false;
         }
         let book = self.book.borrow().clone();
         let p = path.clone();
@@ -320,11 +404,19 @@ impl Document {
                 *self.name.borrow_mut() = file_name(&path);
                 *self.path.borrow_mut() = Some(path.clone());
                 self.trusted.set(true);
+                self.modified.set(false);
                 self.update_title("Saved");
                 (self.message)(&format!("Saved {}", path.display()));
+                true
             }
-            Ok(Err(e)) => self.error(&format!("Could not save “{}”", file_name(&path)), &e.to_string()),
-            Err(_) => self.error(&format!("Could not save “{}”", file_name(&path)), "Writing the file failed."),
+            Ok(Err(e)) => {
+                self.error(&format!("Could not save “{}”", file_name(&path)), &e.to_string());
+                false
+            }
+            Err(_) => {
+                self.error(&format!("Could not save “{}”", file_name(&path)), "Writing the file failed.");
+                false
+            }
         }
     }
 

@@ -26,7 +26,7 @@ impl Value {
     /// Text as typed in the formula bar.
     pub fn raw(&self) -> String {
         match self {
-            Value::Number(n) => n.to_string(),
+            Value::Number(n) => crate::plain_number(*n),
             other => other.display(),
         }
     }
