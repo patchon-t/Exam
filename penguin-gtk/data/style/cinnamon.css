@@ -1,0 +1,11 @@
+/* Cinnamon and MATE: Mint look. Medium radius, rounded-square window buttons. */
+window.dfp.csd { border-radius: 8px 8px 0 0; }
+windowcontrols button {
+  min-width: 24px; min-height: 24px; padding: 0; margin: 0 2px;
+  border-radius: 6px; background: none; border: none; box-shadow: none;
+}
+windowcontrols button:hover { background-color: alpha(@dfp_fg, 0.12); }
+windowcontrols button.close:hover { background-color: #E0564F; }
+windowcontrols button.close:hover image { color: #FFFFFF; }
+.ribbon { border-radius: 6px; }
+.ribbon button, .ribbon menubutton > button, .dfp-titlebar button { border-radius: 5px; }

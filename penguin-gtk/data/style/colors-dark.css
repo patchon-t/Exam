@@ -1,0 +1,14 @@
+/* Dark mode colours. Primary colour: #3FDE71 */
+@define-color dfp_accent #3FDE71;
+@define-color dfp_on_accent #0B3B1B;
+@define-color dfp_accent_ink #5EE88A;
+@define-color dfp_bg #24282D;
+@define-color dfp_card #2A2E34;
+@define-color dfp_view #1D2024;
+@define-color dfp_fg #E8EAED;
+@define-color dfp_muted #9AA1AB;
+@define-color dfp_line #3A3F46;
+@define-color dfp_icon #D6D6D6;
+@define-color dfp_hover rgba(255, 255, 255, 0.07);
+@define-color dfp_press rgba(63, 222, 113, 0.22);
+@define-color dfp_shadow rgba(0, 0, 0, 0.45);
