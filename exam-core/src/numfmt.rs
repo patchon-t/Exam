@@ -1106,7 +1106,7 @@ mod tests {
         assert_eq!(f("##0.0E+0", 12345.0), "12.3E+3");
         assert_eq!(f("# ?/?", 1.5), "1 1/2");
         assert_eq!(f("# ?/?", 0.25), " 1/4");
-        assert_eq!(f("# ??/??", 3.14159), "3 14/99");
+        assert_eq!(f("# ??/??", std::f64::consts::PI), "3 14/99");
         assert_eq!(f("# ?/?", 2.0), "2");
         assert_eq!(f("?/8", 0.375), "3/8");
         assert_eq!(f("# ?/?", -1.5), "-1 1/2");
@@ -1190,7 +1190,7 @@ mod tests {
         assert_eq!(name_of("0.00%"), "Percentage");
         assert_eq!(name_of("0.000"), "Custom");
         assert_eq!(change_decimals("General", 1, Some(1234.5)), "0.00");
-        assert_eq!(change_decimals("General", -1, Some(3.14159)), "0.0000");
+        assert_eq!(change_decimals("General", -1, Some(1.23456)), "0.0000");
         assert_eq!(change_decimals("General", 1, Some(7.0)), "0.0");
         assert_eq!(change_decimals("0", 1, None), "0.0");
         assert_eq!(change_decimals("0.0", -1, None), "0");
