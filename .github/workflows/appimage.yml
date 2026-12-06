@@ -1,0 +1,70 @@
+# Builds Exam as an AppImage on every push and pull request.
+# Download it from the run's "Artifacts" section.
+# Pushing a tag such as v0.1.0 also attaches the AppImage to a GitHub release.
+name: AppImage
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write # only used to attach the AppImage to a release on tags
+
+jobs:
+  appimage:
+    # The AppImage runs on systems with this glibc (2.39) or newer.
+    runs-on: ubuntu-24.04
+    env:
+      # No FUSE on the runner: run the AppImage tools unpacked.
+      APPIMAGE_EXTRACT_AND_RUN: "1"
+    steps:
+      # This repository uses SHA-256 commit IDs, which actions/checkout cannot
+      # fetch, so check out with plain git (it detects the format itself).
+      - name: Check out
+        run: |
+          git clone --no-checkout --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" .
+          git fetch --depth 1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          git log --oneline -1
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-4-dev librsvg2-common librsvg2-bin libglib2.0-bin pkg-config file xvfb dbus-x11
+
+      - name: Update Rust
+        run: rustup update stable && rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build AppImage
+        run: tools/build-appimage.sh
+
+      - name: Check the AppImage starts
+        run: |
+          chmod +x dist/*.AppImage
+          dist/*.AppImage --help
+          xvfb-run -a dbus-run-session -- dist/*.AppImage --print-desktop
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Exam-AppImage
+          path: dist/*.AppImage
+          if-no-files-found: error
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --title "Exam $GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" dist/*.AppImage --clobber

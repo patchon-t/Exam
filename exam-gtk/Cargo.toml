@@ -1,0 +1,18 @@
+[package]
+name = "exam-gtk"
+description = "Exam: a spreadsheet for Linux, part of the Door for Penguin project (GTK 4 user interface)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "exam"
+path = "src/main.rs"
+
+[dependencies]
+gtk = { version = "0.11.5", package = "gtk4", features = ["v4_14"] }
+pangocairo = "0.22.9"
+exam-core = { path = "../exam-core" }
+
+[build-dependencies]
+glib-build-tools = "0.22.8"

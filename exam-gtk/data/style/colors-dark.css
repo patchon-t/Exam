@@ -1,0 +1,14 @@
+/* Dark mode colours. Primary colour: #3FDE71 */
+@define-color exam_accent #3FDE71;
+@define-color exam_on_accent #0B3B1B;
+@define-color exam_accent_ink #5EE88A;
+@define-color exam_bg #24282D;
+@define-color exam_card #2A2E34;
+@define-color exam_view #1D2024;
+@define-color exam_fg #E8EAED;
+@define-color exam_muted #9AA1AB;
+@define-color exam_line #3A3F46;
+@define-color exam_icon #D6D6D6;
+@define-color exam_hover rgba(255, 255, 255, 0.07);
+@define-color exam_press rgba(63, 222, 113, 0.22);
+@define-color exam_shadow rgba(0, 0, 0, 0.45);
