@@ -69,6 +69,8 @@ It needs glibc 2.39 or newer (Ubuntu 24.04, Fedora 40, Debian 13, Arch and newer
 | Clear | Delete (formatting stays) |
 | Undo / Redo | Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) |
 | Copy / Cut / Paste | Ctrl+C / Ctrl+X / Ctrl+V. Inside Exam, formulas move with the cells (`=SUM(B2:D2)` pasted one row down becomes `=SUM(B3:D3)`; `$B$2` stays). To other apps it copies tab-separated text. Cut clears the cells right away |
+| Column width / row height | Drag the edge between two column letters or row numbers. Double-click the edge to fit the contents. With whole columns (or rows) selected, all of them change |
+| Select columns / rows | Click a column letter or row number (drag or Shift+click for more); the corner selects everything |
 | Move faster | Ctrl+arrow (edge of the data), Home, Ctrl+Home, Ctrl+End, Page Up/Down, Ctrl+A (select all) |
 
 Thai and other languages work, including input methods (IBus, Fcitx).
@@ -121,10 +123,14 @@ Remove it again with `tools/install.sh --uninstall`. You can also pick Exam in y
 |---|---|
 | Open | `.xlsx` (default), `.xlsm`, `.xlsb`, `.xls`, `.ods` |
 | Save | `.xlsx` always. Save on a `.xls` or `.ods` file asks for a new `.xlsx` name |
-| Kept | sheet names, text, numbers, TRUE/FALSE, errors, formulas with their last result, and cell formatting: fonts, colours, fill, borders, alignment, wrap, number formats, row heights (formatting is read from `.xlsx` only) |
-| Not kept yet | column widths, merged cells, conditional formatting, charts, pictures, comments. Saving over an `.xlsx` that Exam did not write asks first, and offers *Save a Copy…* |
+| Kept | sheet names, text, numbers, TRUE/FALSE, errors, formulas with their last result, and cell formatting: fonts, colours, fill, borders, alignment, wrap, number formats, column widths, row heights (formatting is read from `.xlsx` only) |
+| Not kept yet | merged cells, conditional formatting, charts, pictures, comments. Saving over an `.xlsx` that Exam did not write asks first, and offers *Save a Copy…* |
 
-Shortcuts: Ctrl+N new, Ctrl+O open, Ctrl+S save, Ctrl+Shift+S save as. The File view lists recent workbooks.
+Shortcuts: Ctrl+N new, Ctrl+O open, Ctrl+S save, Ctrl+Shift+S save as, Ctrl+P print.
+
+New always opens a new window. Open, a recent file and the templates also open a new window, unless the window is still unused (never saved and not changed).
+
+The File view has: **Home** (templates and recent workbooks), **New** (blank workbook, Monthly budget, Timetable, Invoice, To-do list), **Open**, **Save**, **Save As**, **Print** (the print dialog can also save a PDF), **Export** (.xlsx, CSV of the current sheet, PDF), **Share** (show in folder, copy the path), **Info** (location, size, sheets, formulas), **Options** and **Close**.
 
 ## Desktop styles
 
@@ -139,6 +145,14 @@ cargo run -- --desktop hyprland --dark
 ```
 
 Run `cargo run -- --help` to see every option. `--print-desktop` shows what was detected.
+
+**File → Options** changes the look without the command line, and keeps it in `~/.config/exam/settings.ini`:
+
+- **Window style:** Automatic, GNOME, KDE Plasma, Xfce, Cinnamon / MATE, elementary OS, COSMIC or Tiling. Corners, window buttons and spacing change at once; the ribbon size and the kind of title bar change in windows opened afterwards.
+- **Colour mode:** follow the system, light or dark.
+- **Accent colour:** green, blue, purple, orange, pink or graphite.
+- **Icons:** colourful (as in Excel) or plain grey.
+- **Animations:** follow the system, on or off. Some desktops turn animations off; choose *On* to see the sliding ribbon tabs and pages anyway.
 
 ![The style on each desktop](docs/screenshots/desktop-styles.png)
 

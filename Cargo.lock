@@ -175,6 +175,7 @@ version = "0.0.3-beta"
 dependencies = [
  "calamine",
  "rust_xlsxwriter",
+ "zip",
 ]
 
 [[package]]
