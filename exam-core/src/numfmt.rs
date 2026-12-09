@@ -44,9 +44,39 @@ pub const NAMED: &[(&str, &str)] = &[
     ("Text", "@"),
 ];
 
-/// The name of a format code in [`NAMED`], or "Custom".
+/// The name of a format code in [`NAMED`]. Other codes are named by what
+/// they show, as Excel does ("#,##0" is a Number, "d mmm" a Short Date);
+/// "Custom" if none fits.
 pub fn name_of(code: &str) -> &'static str {
-    NAMED.iter().find(|(_, c)| *c == code).map(|(n, _)| *n).unwrap_or("Custom")
+    if let Some((n, _)) = NAMED.iter().find(|(_, c)| *c == code) {
+        return n;
+    }
+    let first = lex(split_sections(code)[0]);
+    let t = &first.tokens;
+    let lit = |s: &str| t.iter().any(|x| matches!(x, T::Lit(l) if l.contains(s)));
+    if is_date_section(&first) {
+        if has_date_part(code) {
+            "Short Date"
+        } else {
+            "Time"
+        }
+    } else if t.contains(&T::Percent) {
+        "Percentage"
+    } else if t.iter().any(|x| matches!(x, T::Exp(_))) {
+        "Scientific"
+    } else if t.contains(&T::Slash) {
+        "Fraction"
+    } else if ["฿", "$", "€", "£", "¥"].iter().any(|c| lit(c)) {
+        if t.contains(&T::Fill) {
+            "Accounting"
+        } else {
+            "Currency"
+        }
+    } else if t.iter().any(|x| matches!(x, T::Digit(_))) {
+        "Number"
+    } else {
+        "Custom"
+    }
 }
 
 /// The format code for a currency with this symbol, with or without decimals.
@@ -1188,7 +1218,13 @@ mod tests {
         assert!(has_date_part("dd/mm"));
         assert!(!has_date_part("h:mm"));
         assert_eq!(name_of("0.00%"), "Percentage");
-        assert_eq!(name_of("0.000"), "Custom");
+        assert_eq!(name_of("0.000"), "Number");
+        assert_eq!(name_of("#,##0"), "Number");
+        assert_eq!(name_of("0.0%"), "Percentage");
+        assert_eq!(name_of("d mmm yyyy"), "Short Date");
+        assert_eq!(name_of("[h]:mm"), "Time");
+        assert_eq!(name_of("\"$\"#,##0"), "Currency");
+        assert_eq!(name_of("\"zero\""), "Custom");
         assert_eq!(change_decimals("General", 1, Some(1234.5)), "0.00");
         assert_eq!(change_decimals("General", -1, Some(1.23456)), "0.0000");
         assert_eq!(change_decimals("General", 1, Some(7.0)), "0.0");

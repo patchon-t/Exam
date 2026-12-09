@@ -370,7 +370,13 @@ pub fn build(app: &gtk::Application, profile: Profile, open_file: Option<PathBuf
     // 2–3. Ribbon tabs and ribbon.
     let ribbon = Rc::new(Ribbon::new(profile.family.compact()));
     let sheet_page = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    content.append(&ribbon.tab_bar);
+    // The tab row slides away while the File view is open.
+    let tab_reveal = gtk::Revealer::new();
+    tab_reveal.set_transition_type(gtk::RevealerTransitionType::SlideDown);
+    tab_reveal.set_transition_duration(220);
+    tab_reveal.set_reveal_child(true);
+    tab_reveal.set_child(Some(&ribbon.tab_bar));
+    content.append(&tab_reveal);
 
     // 4. Formula bar.
     let fbar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
@@ -517,8 +523,7 @@ pub fn build(app: &gtk::Application, profile: Profile, open_file: Option<PathBuf
 
     // Main area and File view.
     let stack = gtk::Stack::new();
-    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
-    stack.set_transition_duration(150);
+    stack.set_transition_duration(260);
     stack.add_named(&sheet_page, Some("sheet"));
     let file_view = backstage::build();
     stack.add_named(&file_view.root, Some("file"));
@@ -560,21 +565,22 @@ pub fn build(app: &gtk::Application, profile: Profile, open_file: Option<PathBuf
     let back = gio::SimpleAction::new("back", None);
     back.set_enabled(false);
     let file = gio::SimpleAction::new("file", None);
-    let (s, tabs, b, g) = (stack.clone(), ribbon.tab_bar.clone(), back.clone(), grid.clone());
+    let (s, tabs, b, g) = (stack.clone(), tab_reveal.clone(), back.clone(), grid.clone());
     file.connect_activate(move |_, _| {
         g.commit_edit();
         b.set_enabled(true);
         file_view.refresh();
-        s.set_visible_child_name("file");
-        tabs.set_visible(false);
+        // The File view slides in from the left, as in Excel.
+        s.set_visible_child_full("file", gtk::StackTransitionType::OverRight);
+        tabs.set_reveal_child(false);
     });
     window.add_action(&file);
 
-    let (s, tabs, g) = (stack.clone(), ribbon.tab_bar.clone(), grid.clone());
+    let (s, tabs, g) = (stack.clone(), tab_reveal.clone(), grid.clone());
     back.connect_activate(move |b, _| {
         b.set_enabled(false);
-        s.set_visible_child_name("sheet");
-        tabs.set_visible(true);
+        s.set_visible_child_full("sheet", gtk::StackTransitionType::UnderLeft);
+        tabs.set_reveal_child(true);
         g.focus();
     });
     window.add_action(&back);
