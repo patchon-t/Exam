@@ -368,8 +368,21 @@ impl GridView {
         // Click and drag to select; double-click to edit.
         let drag = gtk::GestureDrag::new();
         let me = gv.clone();
+        // The drag gesture sees every press first, so a double-click is
+        // recognised here: two presses on the same cell within the
+        // desktop's double-click time.
+        let last_press: Rc<std::cell::Cell<Option<(i64, (usize, usize))>>> = Rc::default();
         drag.connect_drag_begin(move |d, x, y| {
             let Some(cell) = me.hit(x, y) else { return };
+            let now = glib::monotonic_time();
+            let limit = gtk::Settings::default().map_or(400, |s| s.gtk_double_click_time()) as i64 * 1000;
+            let double = matches!(last_press.get(), Some((t, c)) if c == cell && now - t <= limit);
+            last_press.set(if double { None } else { Some((now, cell)) });
+            if double && !me.can_point() && !me.is_editing() && me.state.borrow().painter.is_none() {
+                me.select(cell, cell);
+                me.begin_edit(None, Mode::Edit);
+                return;
+            }
             if me.can_point() {
                 me.point_at(cell, cell, true);
                 return;
@@ -410,14 +423,6 @@ impl GridView {
             }
         });
         area.add_controller(drag);
-        let click = gtk::GestureClick::new();
-        let me = gv.clone();
-        click.connect_pressed(move |_, n, x, y| {
-            if n == 2 && me.hit(x, y).is_some() {
-                me.begin_edit(None, Mode::Edit);
-            }
-        });
-        area.add_controller(click);
 
         // Typed text goes through an input method, so Thai and other
         // keyboards and IBus/Fcitx input work. Typing starts the editor.
