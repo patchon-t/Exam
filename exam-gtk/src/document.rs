@@ -1,7 +1,7 @@
 //! The open document: which file it came from, the sheet tabs, and
 //! New / Open / Save / Save As. Excel's .xlsx is the default format.
 
-use crate::grid_view::GridView;
+use crate::{grid_view::GridView, window};
 use exam_core::{file::with_xlsx_extension, FileKind, Workbook};
 use gtk::{gio, glib, prelude::*};
 use std::{
@@ -9,6 +9,11 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
 };
+
+thread_local! {
+    /// Numbers Book1, Book2, ... across all windows.
+    static UNTITLED: Cell<u32> = const { Cell::new(0) };
+}
 
 pub struct Document {
     pub book: Rc<RefCell<Workbook>>,
@@ -25,7 +30,6 @@ pub struct Document {
     /// does not read yet (formatting, charts, pictures), so we ask first.
     trusted: Cell<bool>,
     busy: Cell<bool>,
-    untitled: Cell<u32>,
     /// Changed since it was opened or last saved.
     modified: Cell<bool>,
 }
@@ -51,7 +55,6 @@ impl Document {
             name: RefCell::new("Budget 2027".into()),
             trusted: Cell::new(true),
             busy: Cell::new(false),
-            untitled: Cell::new(0),
             modified: Cell::new(false),
         });
         doc.rebuild_tabs();
@@ -184,26 +187,67 @@ impl Document {
         }
     }
 
+    /// True if this window holds nothing worth keeping: never saved and
+    /// not changed (such as the sample shown at start). Open uses such a
+    /// window instead of opening another one, as Excel does.
+    fn pristine(&self) -> bool {
+        self.path.borrow().is_none() && !self.modified.get()
+    }
+
+    /// Open another window.
+    fn open_elsewhere(&self, start: window::Start) {
+        if let Some(app) = self.window().and_then(|w| w.application()) {
+            window::open_window(&app, start);
+        }
+    }
+
+    /// New: a blank workbook in a new window.
     pub fn new_blank(self: &Rc<Self>) {
-        let doc = self.clone();
-        glib::spawn_future_local(async move {
-            if !doc.confirm_discard().await {
-                return;
-            }
-            let n = doc.untitled.get() + 1;
-            doc.untitled.set(n);
-            doc.replace(Workbook::blank(), None, format!("Book{n}"), true, "Not saved");
-            (doc.message)("New workbook. Save keeps it as an Excel workbook (.xlsx).");
+        self.open_elsewhere(window::Start::Blank);
+    }
+
+    /// Show a new blank workbook in this window (a window opened by New).
+    pub fn show_blank(self: &Rc<Self>) {
+        let n = UNTITLED.with(|u| {
+            u.set(u.get() + 1);
+            u.get()
         });
+        self.replace(Workbook::blank(), None, format!("Book{n}"), true, "Not saved");
+        (self.message)("New workbook. Save keeps it as an Excel workbook (.xlsx).");
     }
 
     pub fn new_sample(self: &Rc<Self>) {
-        let doc = self.clone();
-        glib::spawn_future_local(async move {
-            if doc.confirm_discard().await {
-                doc.replace(Workbook::sample(), None, "Budget 2027".into(), true, "Not saved");
-            }
-        });
+        if self.pristine() {
+            self.replace(Workbook::sample(), None, "Budget 2027".into(), true, "Not saved");
+        } else {
+            self.open_elsewhere(window::Start::Sample);
+        }
+    }
+
+    /// A workbook from a template: here if this window is unused, otherwise
+    /// in a new window.
+    pub fn new_template(self: &Rc<Self>, name: &str) {
+        if self.pristine() {
+            self.show_template(name);
+        } else {
+            self.open_elsewhere(window::Start::Template(name.into()));
+        }
+    }
+
+    pub fn show_template(self: &Rc<Self>, name: &str) {
+        if let Some(book) = exam_core::templates::make(name) {
+            self.replace(book, None, name.into(), true, "Not saved");
+            (self.message)(&format!("New workbook from the “{name}” template."));
+        }
+    }
+
+    /// Open a file here if this window is unused, otherwise in a new window.
+    fn open_here_or_new(self: &Rc<Self>, path: PathBuf) {
+        if self.pristine() {
+            self.load(path);
+        } else {
+            self.open_elsewhere(window::Start::File(path));
+        }
     }
 
     /// If there are unsaved changes, ask whether to save them first.
@@ -233,9 +277,7 @@ impl Document {
     pub fn open(self: &Rc<Self>) {
         let doc = self.clone();
         glib::spawn_future_local(async move {
-            if !doc.confirm_discard().await {
-                return;
-            }
+            doc.grid.commit_edit();
             let Some(window) = doc.window() else { return };
             let filters = gio::ListStore::new::<gtk::FileFilter>();
             let all = gtk::FileFilter::new();
@@ -261,7 +303,7 @@ impl Document {
             }
             if let Ok(file) = dialog.open_future(Some(&window)).await {
                 if let Some(path) = file.path() {
-                    doc.load(path);
+                    doc.open_here_or_new(path);
                 }
             }
         });
@@ -269,15 +311,11 @@ impl Document {
 
     /// Open a file from the recent list or the command line.
     pub fn open_path(self: &Rc<Self>, path: PathBuf) {
-        let doc = self.clone();
-        glib::spawn_future_local(async move {
-            if doc.confirm_discard().await {
-                doc.load(path);
-            }
-        });
+        self.grid.commit_edit();
+        self.open_here_or_new(path);
     }
 
-    fn load(self: &Rc<Self>, path: PathBuf) {
+    pub fn load(self: &Rc<Self>, path: PathBuf) {
         if self.busy.replace(true) {
             return;
         }
@@ -418,6 +456,159 @@ impl Document {
                 false
             }
         }
+    }
+
+    /// The file this window shows, if it was opened or saved.
+    pub fn path(&self) -> Option<PathBuf> {
+        self.path.borrow().clone()
+    }
+
+    /// Facts about the workbook for the File view's Info page: (label, value).
+    pub fn info(&self) -> Vec<(&'static str, String)> {
+        let book = self.book.borrow();
+        let cells: usize = book
+            .sheets
+            .iter()
+            .map(|s| s.cells.values().filter(|c| c.has_content()).count())
+            .sum();
+        let formulas: usize = book
+            .sheets
+            .iter()
+            .map(|s| s.cells.values().filter(|c| c.formula.is_some()).count())
+            .sum();
+        let mut rows = vec![("Name", self.name.borrow().clone())];
+        let path = self.path.borrow().clone();
+        match &path {
+            Some(p) => {
+                rows.push(("Location", p.parent().map(|d| d.display().to_string()).unwrap_or_default()));
+                let kind = match FileKind::from_path(p) {
+                    Some(FileKind::Xlsx) => "Excel workbook (.xlsx)",
+                    Some(FileKind::Xlsm) => "Excel macro-enabled workbook (.xlsm)",
+                    Some(FileKind::Xlsb) => "Excel binary workbook (.xlsb)",
+                    Some(FileKind::Xls) => "Excel 97–2003 workbook (.xls)",
+                    Some(FileKind::Ods) => "OpenDocument spreadsheet (.ods)",
+                    None => "Unknown",
+                };
+                rows.push(("Type", kind.into()));
+                if let Ok(meta) = std::fs::metadata(p) {
+                    rows.push(("Size", glib::format_size(meta.len()).to_string()));
+                    if let Some(t) = meta
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .and_then(|d| glib::DateTime::from_unix_local(d.as_secs() as i64).ok())
+                        .and_then(|t| t.format("%-d %B %Y, %H:%M").ok())
+                    {
+                        rows.push(("Modified", t.to_string()));
+                    }
+                }
+            }
+            None => rows.push(("Location", "Not saved yet".into())),
+        }
+        rows.push(("Sheets", book.sheets.len().to_string()));
+        rows.push(("Cells with data", cells.to_string()));
+        rows.push(("Formulas", formulas.to_string()));
+        rows.push((
+            "Changes",
+            if self.modified.get() { "Not saved" } else { "None since last save" }.into(),
+        ));
+        rows
+    }
+
+    /// Show the file in the desktop's file manager.
+    pub fn show_in_folder(&self) {
+        let Some(path) = self.path() else {
+            (self.message)("Save the workbook first, then it can be shown in its folder.");
+            return;
+        };
+        let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(&path)));
+        launcher.open_containing_folder(self.window().as_ref(), gio::Cancellable::NONE, |_| {});
+    }
+
+    /// Copy the file's full path to the clipboard.
+    pub fn copy_path(&self) {
+        let Some(path) = self.path() else {
+            (self.message)("Save the workbook first, then its path can be copied.");
+            return;
+        };
+        if let Some(w) = self.window() {
+            w.clipboard().set_text(&path.display().to_string());
+            (self.message)("Copied the file's path.");
+        }
+    }
+
+    /// Print the sheet on screen (the dialog can also save a PDF).
+    pub fn print(self: &Rc<Self>) {
+        self.grid.commit_edit();
+        let Some(window) = self.window() else { return };
+        let index = self.grid.sheet_index();
+        let Some(sheet) = self.book.borrow().sheets.get(index).cloned() else {
+            return;
+        };
+        let op = gtk::PrintOperation::new();
+        op.set_job_name(&format!("{} - {}", self.name.borrow(), sheet.name));
+        op.set_unit(gtk::Unit::Points);
+        op.set_use_full_page(false);
+        op.set_embed_page_setup(true);
+        let layout = Rc::new(crate::print::Layout::new(sheet));
+        let l = layout.clone();
+        op.connect_begin_print(move |op, ctx| {
+            op.set_n_pages(l.paginate(ctx.width(), ctx.height()));
+        });
+        let l = layout.clone();
+        op.connect_draw_page(move |_, ctx, page| l.draw_page(ctx, page as usize));
+        match op.run(gtk::PrintOperationAction::PrintDialog, Some(&window)) {
+            Ok(gtk::PrintOperationResult::Error) | Err(_) => {
+                self.error("Could not print.", "The printer or the print system reported an error.")
+            }
+            _ => {}
+        }
+    }
+
+    /// Save the sheet on screen as a CSV file.
+    pub fn export_csv(self: &Rc<Self>) {
+        let doc = self.clone();
+        glib::spawn_future_local(async move {
+            doc.grid.commit_edit();
+            let Some(window) = doc.window() else { return };
+            let index = doc.grid.sheet_index();
+            let (sheet_name, text) = {
+                let book = doc.book.borrow();
+                let Some(sheet) = book.sheets.get(index) else { return };
+                (sheet.name.clone(), exam_core::edit::to_csv(sheet))
+            };
+            let f = gtk::FileFilter::new();
+            f.set_name(Some("CSV (comma separated values)"));
+            f.add_suffix("csv");
+            let filters = gio::ListStore::new::<gtk::FileFilter>();
+            filters.append(&f);
+            let stem = match &*doc.path.borrow() {
+                Some(p) => p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+                None => doc.name.borrow().clone(),
+            };
+            let dialog = gtk::FileDialog::builder()
+                .title("Export Sheet as CSV")
+                .modal(true)
+                .filters(&filters)
+                .default_filter(&f)
+                .initial_name(format!("{stem} - {sheet_name}.csv"))
+                .build();
+            if let Some(dir) = doc.start_folder() {
+                dialog.set_initial_folder(Some(&gio::File::for_path(dir)));
+            }
+            let Ok(file) = dialog.save_future(Some(&window)).await else {
+                return;
+            };
+            let Some(mut path) = file.path() else { return };
+            if path.extension().is_none() {
+                path.set_extension("csv");
+            }
+            // A BOM so spreadsheet apps read Thai text as UTF-8.
+            match std::fs::write(&path, format!("\u{feff}{text}")) {
+                Ok(()) => (doc.message)(&format!("Exported “{sheet_name}” to {}.", file_name(&path))),
+                Err(e) => doc.error("Could not export the sheet.", &e.to_string()),
+            }
+        });
     }
 
     fn start_folder(&self) -> Option<PathBuf> {

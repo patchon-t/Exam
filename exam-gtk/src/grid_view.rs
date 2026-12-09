@@ -24,7 +24,7 @@ const HEAD_H: f64 = 24.0;
 /// Pixels per point of row height at zoom 1 (a 15 pt row is 24 px).
 const PX_PER_PT: f64 = ROW_H / exam_core::DEFAULT_ROW_HEIGHT;
 /// Pixels per point of font size at zoom 1 (11 pt text is 13 px).
-const FONT_PX_PER_PT: f64 = 13.0 / exam_core::DEFAULT_FONT_SIZE;
+pub(crate) const FONT_PX_PER_PT: f64 = 13.0 / exam_core::DEFAULT_FONT_SIZE;
 /// Space between the text and the edge of its cell, at zoom 1.
 const PAD: f64 = 6.0;
 /// Formatting a bigger selection (such as the whole sheet) changes only
@@ -67,7 +67,7 @@ fn row_at(sheet: &Sheet, y: f64, zoom: f64) -> usize {
     (r + ((y - top) / base).max(0.0) as usize).min(ROWS - 1)
 }
 
-fn rgb(c: u32) -> (f64, f64, f64) {
+pub(crate) fn rgb(c: u32) -> (f64, f64, f64) {
     (
         ((c >> 16) & 255) as f64 / 255.0,
         ((c >> 8) & 255) as f64 / 255.0,
@@ -76,7 +76,7 @@ fn rgb(c: u32) -> (f64, f64, f64) {
 }
 
 /// The font of a cell.
-fn font_desc(st: &Style, zoom: f64) -> pango::FontDescription {
+pub(crate) fn font_desc(st: &Style, zoom: f64) -> pango::FontDescription {
     let mut fd = pango::FontDescription::new();
     if let Some(f) = &st.font {
         fd.set_family(f);
@@ -92,7 +92,7 @@ fn font_desc(st: &Style, zoom: f64) -> pango::FontDescription {
 }
 
 /// Underline and strikethrough of a cell.
-fn text_attrs(st: &Style) -> pango::AttrList {
+pub(crate) fn text_attrs(st: &Style) -> pango::AttrList {
     let attrs = pango::AttrList::new();
     match st.underline {
         Underline::None => {}
@@ -106,7 +106,7 @@ fn text_attrs(st: &Style) -> pango::AttrList {
 }
 
 /// Where the text of a cell goes across it.
-fn h_align(cell: &Cell) -> HAlign {
+pub(crate) fn h_align(cell: &Cell) -> HAlign {
     match (cell.style.halign, &cell.value) {
         (HAlign::General, Value::Number(_)) => HAlign::Right,
         (HAlign::General, Value::Bool(_) | Value::Error(_)) => HAlign::Center,
@@ -116,7 +116,7 @@ fn h_align(cell: &Cell) -> HAlign {
 }
 
 /// Draw one side of a cell border from (x1, y1) to (x2, y2).
-fn draw_line(cr: &gtk::cairo::Context, l: &Line, (x1, y1, x2, y2): (f64, f64, f64, f64), auto: (f64, f64, f64)) {
+pub(crate) fn draw_line(cr: &gtk::cairo::Context, l: &Line, (x1, y1, x2, y2): (f64, f64, f64, f64), auto: (f64, f64, f64)) {
     let (r, g, b) = l.color.map(rgb).unwrap_or(auto);
     let horizontal = y1 == y2;
     let (width, alpha, dash): (f64, f64, &[f64]) = match l.kind {
@@ -242,6 +242,9 @@ pub struct GridView {
     callbacks: Rc<Callbacks>,
 }
 
+/// Time and cell of the last button press, to notice a double click.
+type LastPress = Rc<std::cell::Cell<Option<(i64, (usize, usize))>>>;
+
 struct Colors {
     view: (f64, f64, f64),
     head: (f64, f64, f64),
@@ -250,11 +253,27 @@ struct Colors {
     text: (f64, f64, f64),
     muted: (f64, f64, f64),
     ink: (f64, f64, f64),
+    accent: (f64, f64, f64),
 }
 
-const ACCENT: (f64, f64, f64) = (0x3f as f64 / 255.0, 0xde as f64 / 255.0, 0x71 as f64 / 255.0);
+/// "#RRGGBB" as red, green, blue from 0 to 1.
+fn hex(s: &str) -> (f64, f64, f64) {
+    rgb(u32::from_str_radix(s.trim_start_matches('#'), 16).unwrap_or(0))
+}
 
+/// Grid colours, with the accent colour chosen in File → Options.
 fn colors(dark: bool) -> Colors {
+    let (main, _, ink_light, ink_dark) = crate::settings::get().accent.colors();
+    let accent = hex(main);
+    let mix = |a: (f64, f64, f64), b: (f64, f64, f64), t: f64| (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t, a.2 + (b.2 - a.2) * t);
+    let mut c = base_colors(dark);
+    c.accent = accent;
+    c.ink = hex(if dark { ink_dark } else { ink_light });
+    c.head_sel = mix(c.head, accent, if dark { 0.3 } else { 0.25 });
+    c
+}
+
+fn base_colors(dark: bool) -> Colors {
     let h = |x: u32| {
         (
             ((x >> 16) & 255) as f64 / 255.0,
@@ -271,6 +290,7 @@ fn colors(dark: bool) -> Colors {
             text: h(0xe8eaed),
             muted: h(0x9aa1ab),
             ink: h(0x5ee88a),
+            accent: h(0x3fde71),
         }
     } else {
         Colors {
@@ -281,6 +301,7 @@ fn colors(dark: bool) -> Colors {
             text: h(0x1f2328),
             muted: h(0x6a717b),
             ink: h(0x178a3f),
+            accent: h(0x3fde71),
         }
     }
 }
@@ -371,7 +392,7 @@ impl GridView {
         // The drag gesture sees every press first, so a double-click is
         // recognised here: two presses on the same cell within the
         // desktop's double-click time.
-        let last_press: Rc<std::cell::Cell<Option<(i64, (usize, usize))>>> = Rc::default();
+        let last_press: LastPress = Rc::default();
         drag.connect_drag_begin(move |d, x, y| {
             let Some(cell) = me.hit(x, y) else { return };
             let now = glib::monotonic_time();
@@ -681,6 +702,11 @@ impl GridView {
             sum,
             style,
         }
+    }
+
+    /// The sheet on screen (0-based).
+    pub fn sheet_index(&self) -> usize {
+        self.state.borrow().sheet
     }
 
     /// Show another sheet of the workbook.
@@ -1691,7 +1717,7 @@ impl GridView {
         // Selection fill (not under the active cell).
         if c1 != c2 || r1 != r2 {
             let (sy, sh) = span(r1, r2);
-            cr.set_source_rgba(ACCENT.0, ACCENT.1, ACCENT.2, 0.20);
+            cr.set_source_rgba(col.accent.0, col.accent.1, col.accent.2, 0.20);
             cr.rectangle(x_of(c1), sy, (c2 - c1 + 1) as f64 * cw, sh);
             cr.rectangle(x_of(a.0), y_of(a.1), cw, rh_of(a.1));
             cr.set_fill_rule(gtk::cairo::FillRule::EvenOdd);
@@ -1829,7 +1855,7 @@ impl GridView {
             let (pc1, pr1) = (p.from.0.min(p.to.0), p.from.1.min(p.to.1));
             let (pc2, pr2) = (p.from.0.max(p.to.0), p.from.1.max(p.to.1));
             let (py, ph) = span(pr1, pr2);
-            cr.set_source_rgb(ACCENT.0 * 0.7, ACCENT.1 * 0.7, ACCENT.2 * 0.7);
+            cr.set_source_rgb(col.accent.0 * 0.7, col.accent.1 * 0.7, col.accent.2 * 0.7);
             cr.set_line_width(2.0);
             cr.set_dash(&[5.0, 3.0], 0.0);
             cr.rectangle(
@@ -1846,7 +1872,7 @@ impl GridView {
         let (ay, bh) = span(r1, r2);
         let ax = x_of(c1);
         let bw = (c2 - c1 + 1) as f64 * cw;
-        let ink = (ACCENT.0 * 0.85, ACCENT.1 * 0.85, ACCENT.2 * 0.85);
+        let ink = (col.accent.0 * 0.85, col.accent.1 * 0.85, col.accent.2 * 0.85);
         set(ink);
         cr.set_line_width(2.0);
         if s.painter.is_some() {

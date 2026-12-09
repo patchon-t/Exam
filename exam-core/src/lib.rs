@@ -10,11 +10,13 @@ pub mod edit;
 pub mod file;
 pub mod formula;
 pub mod numfmt;
+pub mod templates;
 mod workbook;
 
 pub use file::{FileError, FileKind};
 pub use workbook::{
-    Borders, Cell, HAlign, Line, LineKind, Sheet, Style, Underline, VAlign, Value, Workbook, DEFAULT_FONT_SIZE, DEFAULT_ROW_HEIGHT,
+    Borders, Cell, HAlign, Line, LineKind, Sheet, Style, Underline, VAlign, Value, Workbook, DEFAULT_COL_WIDTH, DEFAULT_FONT_SIZE,
+    DEFAULT_ROW_HEIGHT,
 };
 
 /// Column name for a 0-based column index: 0 → "A", 25 → "Z", 26 → "AA".

@@ -274,3 +274,29 @@ window.exam button, window.exam menubutton > button, window.exam dropdown > butt
   background-size: 16% 3px; background-position: 50% 82%; background-repeat: no-repeat;
 }
 .sheet-tabs button.sheet-tab { transition: background-color 160ms ease-out, box-shadow 200ms ease-out, color 160ms ease-out; }
+
+/* File view pages. */
+.backstage-nav button.selected { background-color: rgba(255, 255, 255, 0.42); font-weight: 700; }
+.backstage-note { color: @exam_muted; }
+window.exam button.action-card {
+  padding: 14px 18px; min-width: 360px; border: 1px solid @exam_line; border-radius: 8px;
+  background-color: @exam_card; box-shadow: none;
+}
+window.exam button.action-card:hover { background-color: @exam_hover; border-color: alpha(@exam_accent, 0.8); }
+window.exam button.action-card image { color: @exam_accent_ink; }
+.action-card { margin-bottom: 4px; }
+.card-title { font-weight: 600; font-size: 1.05em; }
+.card-detail { color: @exam_muted; font-size: 0.92em; }
+.info-grid { margin: 4px 0 12px 0; }
+.info-key { color: @exam_muted; }
+.option-grid { margin-top: 4px; }
+.option-label { font-weight: 600; }
+.options dropdown { min-width: 220px; }
+window.exam button.accent-swatch {
+  min-width: 28px; min-height: 28px; padding: 0; border-radius: 9999px;
+  border: 2px solid transparent; box-shadow: inset 0 0 0 1px alpha(black, 0.15);
+}
+window.exam button.accent-swatch:checked { border-color: @exam_fg; }
+
+/* File → Options → Icons: plain. */
+window.exam.plain-icons image.painted { filter: grayscale(100%) brightness(0.9); }

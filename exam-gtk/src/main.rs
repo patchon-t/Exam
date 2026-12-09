@@ -8,7 +8,10 @@ mod desktop;
 mod document;
 mod grid_view;
 mod icons;
+mod options;
+mod print;
 mod ribbon;
+mod settings;
 mod theme;
 mod window;
 
@@ -112,13 +115,15 @@ fn absolute(arg: String) -> std::path::PathBuf {
 fn make_profile(o: &Options) -> Profile {
     let wayland = gdk::Display::default().is_some_and(|d| d.type_().name().contains("Wayland"));
     let detected = desktop::detect(|k| std::env::var(k).ok());
-    let desktop = o.desktop.unwrap_or(detected);
+    // The command line wins over File → Options.
+    let chosen = o.desktop.or(settings::get().style);
+    let desktop = chosen.unwrap_or(detected);
     Profile {
         desktop,
         family: desktop.family(),
         titlebar: desktop::choose_titlebar(desktop, wayland, o.titlebar),
         wayland,
-        forced: o.desktop.is_some(),
+        forced: chosen.is_some(),
     }
 }
 
@@ -151,13 +156,17 @@ fn main() -> glib::ExitCode {
             return;
         }
         gtk::Window::set_default_icon_name(APP_ID);
-        theme::init(&profile, opts.scheme);
+        let scheme = match opts.scheme {
+            theme::Scheme::System => settings::get().scheme,
+            s => s,
+        };
+        theme::init(&profile, scheme);
         icons::init();
         if opts.files.is_empty() {
-            window::build(app, profile, None).present();
+            window::build(app, profile, window::Start::Sample).present();
         }
         for f in &opts.files {
-            window::build(app, profile, Some(f.clone())).present();
+            window::build(app, profile, window::Start::File(f.clone())).present();
         }
     });
     // Our own options are parsed above, so GTK only sees the program name.

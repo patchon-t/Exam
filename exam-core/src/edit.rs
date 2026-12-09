@@ -506,3 +506,55 @@ mod tests {
         assert!(from_tsv("").is_empty());
     }
 }
+
+/// The sheet as CSV text (RFC 4180): numbers as they are shown, so 1,234.50
+/// stays as the reader sees it. Empty rows and columns after the last cell
+/// are left out.
+pub fn to_csv(sheet: &Sheet) -> String {
+    let (mut rows, mut cols) = (0u32, 0u32);
+    for (&(r, c), cell) in &sheet.cells {
+        if cell.has_content() {
+            rows = rows.max(r + 1);
+            cols = cols.max(c + 1);
+        }
+    }
+    let mut out = String::new();
+    for r in 0..rows {
+        let line: Vec<String> = (0..cols)
+            .map(|c| {
+                let text = sheet
+                    .get(r, c)
+                    .filter(|cell| cell.has_content())
+                    .map(|cell| match &cell.value {
+                        Value::Number(_) | Value::Bool(_) => cell.display().text.trim().to_string(),
+                        v => v.display(),
+                    })
+                    .unwrap_or_default();
+                if text.contains([',', '"', '\n', '\r']) {
+                    format!("\"{}\"", text.replace('"', "\"\""))
+                } else {
+                    text
+                }
+            })
+            .collect();
+        out.push_str(&line.join(","));
+        out.push_str("\r\n");
+    }
+    out
+}
+
+#[cfg(test)]
+mod csv_tests {
+    use super::*;
+
+    #[test]
+    fn csv_quotes_and_formats() {
+        let mut s = Sheet::new("S");
+        s.set(0, 0, Cell::new(Value::Text("a,b".into())));
+        s.set(0, 1, Cell::new(Value::Text("say \"hi\"".into())));
+        let mut n = Cell::new(Value::Number(1234.5));
+        n.style.format = Some("#,##0.00".into());
+        s.set(1, 1, n);
+        assert_eq!(to_csv(&s), "\"a,b\",\"say \"\"hi\"\"\"\r\n,\"1,234.50\"\r\n");
+    }
+}
