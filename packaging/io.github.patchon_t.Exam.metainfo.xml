@@ -33,6 +33,11 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.0.4-beta" date="2026-12-10" type="development">
+      <description>
+        <p>0.04 Beta: drag to resize columns and rows, a File view where every button works (templates, Info, Print and PDF, CSV export, Share), New and Open in a new window, and Options to choose the window style (GNOME, KDE and others), colour mode, accent colour, icons and animations.</p>
+      </description>
+    </release>
     <release version="0.0.3-beta" date="2026-12-06" type="development">
       <description>
         <p>0.03 Beta: the Home tab formats cells (fonts, colours, borders, alignment, wrap, number formats such as dates, currency and percentages, cell styles, Format Painter), and formatting is kept in .xlsx files.</p>

@@ -215,8 +215,8 @@ app always draws it (or has none on tiling compositors).
 2. ✅ GTK window with the ribbon and all parts in place, styled for each desktop (no logic)
 3. ✅ Cell grid: draw, scroll, select, type values (editor in the cell and the formula bar, undo/redo, copy/paste as text, ask before losing changes)
 4. ✅ Formula engine: parser, `+ - * / ^ & %` and comparisons, `SUM`, `AVERAGE`, `MIN`, `MAX`, `IF` and 21 more functions, cell, range and sheet references, recalculation with circular-reference check, point-and-click references, AutoSum, references that move when copied
-5. ✅ Open and save, with Excel's `.xlsx` as the default format (also opens `.xlsm`, `.xlsb`, `.xls`, `.ods`); Exam can be the default app for `.xlsx` ← *done early*; CSV still to do
+5. ✅ Open and save, with Excel's `.xlsx` as the default format (also opens `.xlsm`, `.xlsb`, `.xls`, `.ods`); Exam can be the default app for `.xlsx` ← *done early*; CSV export added in 0.04
 6. ✅ Home tab buttons work: fonts, colours, borders, alignment, wrap, number formats (dates, currency, accounting…), cell styles, Format Painter; formatting is saved in and read from `.xlsx`
-7. Insert and delete rows and columns, column widths, merged cells, Find; keep more of an `.xlsx`; export `.ods` ← *next*
+7. Insert and delete rows and columns, merged cells, Find; keep more of an `.xlsx`; export `.ods` ← *next* (column widths, row heights, print and CSV export arrived in 0.04)
 8. Charts, filters, sorting
 9. Package as Flatpak
