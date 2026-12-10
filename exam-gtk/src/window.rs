@@ -298,7 +298,80 @@ fn format_command(g: &GridView, name: &str, win: &glib::WeakRef<gtk::Application
     true
 }
 
-pub fn build(app: &gtk::Application, profile: Profile, open_file: Option<PathBuf>) -> gtk::ApplicationWindow {
+/// What a new window starts with.
+pub enum Start {
+    /// The sample budget (when Exam starts without a file).
+    Sample,
+    /// A new empty workbook.
+    Blank,
+    /// A file to open.
+    File(PathBuf),
+    /// A template from File → New, by name.
+    Template(String),
+}
+
+thread_local! {
+    /// The desktop profile of this run, so other windows can be opened later.
+    static PROFILE: Cell<Option<Profile>> = const { Cell::new(None) };
+}
+
+/// Open another window, as New and Open do when this window has work in it.
+pub fn open_window(app: &gtk::Application, start: Start) {
+    if let Some(profile) = PROFILE.with(Cell::get) {
+        build(app, profile, start).present();
+    }
+}
+
+/// File → Options → Window style: restyle every window. A desktop's own
+/// window buttons are used when a style was chosen.
+pub fn apply_style(choice: Option<crate::desktop::Desktop>) {
+    let detected = crate::desktop::detect(|k| std::env::var(k).ok());
+    let d = choice.unwrap_or(detected);
+    PROFILE.with(|p| {
+        if let Some(mut prof) = p.get() {
+            prof.desktop = d;
+            prof.family = d.family();
+            prof.forced = choice.is_some();
+            prof.titlebar = crate::desktop::choose_titlebar(d, prof.wayland, None);
+            p.set(Some(prof));
+        }
+    });
+    theme::set_family(d.family());
+    for w in exam_windows() {
+        for c in w.css_classes() {
+            if c.starts_with("de-") || c.starts_with("family-") {
+                w.remove_css_class(&c);
+            }
+        }
+        w.add_css_class(&format!("de-{}", d.id()));
+        w.add_css_class(&format!("family-{}", d.family().id()));
+        if let Some(h) = w.titlebar().and_downcast::<gtk::HeaderBar>() {
+            h.set_decoration_layout(choice.map(|_| d.family().native_button_layout()));
+        }
+    }
+}
+
+/// File → Options → Icons.
+pub fn apply_plain_icons(plain: bool) {
+    for w in exam_windows() {
+        if plain {
+            w.add_css_class("plain-icons");
+        } else {
+            w.remove_css_class("plain-icons");
+        }
+    }
+}
+
+fn exam_windows() -> Vec<gtk::Window> {
+    gtk::Window::list_toplevels()
+        .into_iter()
+        .filter_map(|w| w.downcast::<gtk::Window>().ok())
+        .filter(|w| w.has_css_class("exam"))
+        .collect()
+}
+
+pub fn build(app: &gtk::Application, profile: Profile, start: Start) -> gtk::ApplicationWindow {
+    PROFILE.with(|p| p.set(Some(profile)));
     let window = gtk::ApplicationWindow::builder()
         .application(app)
         .title("Exam")
@@ -315,6 +388,9 @@ pub fn build(app: &gtk::Application, profile: Profile, open_file: Option<PathBuf
         TitleBar::None => "titlebar-none",
     };
     window.add_css_class(tb_class);
+    if crate::settings::get().plain_icons {
+        window.add_css_class("plain-icons");
+    }
     let w = window.clone();
     theme::on_change(move |dark| {
         if dark {
@@ -370,7 +446,13 @@ pub fn build(app: &gtk::Application, profile: Profile, open_file: Option<PathBuf
     // 2–3. Ribbon tabs and ribbon.
     let ribbon = Rc::new(Ribbon::new(profile.family.compact()));
     let sheet_page = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    content.append(&ribbon.tab_bar);
+    // The tab row slides away while the File view is open.
+    let tab_reveal = gtk::Revealer::new();
+    tab_reveal.set_transition_type(gtk::RevealerTransitionType::SlideDown);
+    tab_reveal.set_transition_duration(220);
+    tab_reveal.set_reveal_child(true);
+    tab_reveal.set_child(Some(&ribbon.tab_bar));
+    content.append(&tab_reveal);
 
     // 4. Formula bar.
     let fbar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
@@ -517,8 +599,7 @@ pub fn build(app: &gtk::Application, profile: Profile, open_file: Option<PathBuf
 
     // Main area and File view.
     let stack = gtk::Stack::new();
-    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
-    stack.set_transition_duration(150);
+    stack.set_transition_duration(260);
     stack.add_named(&sheet_page, Some("sheet"));
     let file_view = backstage::build();
     stack.add_named(&file_view.root, Some("file"));
@@ -560,21 +641,22 @@ pub fn build(app: &gtk::Application, profile: Profile, open_file: Option<PathBuf
     let back = gio::SimpleAction::new("back", None);
     back.set_enabled(false);
     let file = gio::SimpleAction::new("file", None);
-    let (s, tabs, b, g) = (stack.clone(), ribbon.tab_bar.clone(), back.clone(), grid.clone());
+    let (s, tabs, b, g, d) = (stack.clone(), tab_reveal.clone(), back.clone(), grid.clone(), doc.clone());
     file.connect_activate(move |_, _| {
         g.commit_edit();
         b.set_enabled(true);
-        file_view.refresh();
-        s.set_visible_child_name("file");
-        tabs.set_visible(false);
+        file_view.refresh(&d.info());
+        // The File view slides in from the left, as in Excel.
+        s.set_visible_child_full("file", gtk::StackTransitionType::OverRight);
+        tabs.set_reveal_child(false);
     });
     window.add_action(&file);
 
-    let (s, tabs, g) = (stack.clone(), ribbon.tab_bar.clone(), grid.clone());
+    let (s, tabs, g) = (stack.clone(), tab_reveal.clone(), grid.clone());
     back.connect_activate(move |b, _| {
         b.set_enabled(false);
-        s.set_visible_child_name("sheet");
-        tabs.set_visible(true);
+        s.set_visible_child_full("sheet", gtk::StackTransitionType::UnderLeft);
+        tabs.set_reveal_child(true);
         g.focus();
     });
     window.add_action(&back);
@@ -598,6 +680,18 @@ pub fn build(app: &gtk::Application, profile: Profile, open_file: Option<PathBuf
     add("open", Document::open);
     add("save", Document::save);
     add("save-as", Document::save_as);
+    add("print", Document::print);
+    add("export-csv", Document::export_csv);
+    add("show-in-folder", |d| d.show_in_folder());
+    add("copy-path", |d| d.copy_path());
+    let template = gio::SimpleAction::new("template", Some(glib::VariantTy::STRING));
+    let d = doc.clone();
+    template.connect_activate(move |_, p| {
+        if let Some(name) = p.and_then(|v| v.get::<String>()) {
+            d.new_template(&name);
+        }
+    });
+    window.add_action(&template);
     let open_path = gio::SimpleAction::new("open-path", Some(glib::VariantTy::STRING));
     let d = doc.clone();
     open_path.connect_activate(move |_, p| {
@@ -611,6 +705,7 @@ pub fn build(app: &gtk::Application, profile: Profile, open_file: Option<PathBuf
     app.set_accels_for_action("win.open", &["<Control>o"]);
     app.set_accels_for_action("win.save", &["<Control>s"]);
     app.set_accels_for_action("win.save-as", &["<Control><Shift>s"]);
+    app.set_accels_for_action("win.print", &["<Control>p"]);
     // Undo and redo. Ctrl+Z and Ctrl+Y are handled by the grid itself, so in
     // the formula bar and the cell editor they undo typing instead.
     let undo = gio::SimpleAction::new("undo", None);
@@ -655,8 +750,11 @@ pub fn build(app: &gtk::Application, profile: Profile, open_file: Option<PathBuf
         glib::Propagation::Stop
     });
 
-    if let Some(path) = open_file {
-        doc.open_path(path);
+    match start {
+        Start::Sample => {}
+        Start::Blank => doc.show_blank(),
+        Start::File(path) => doc.load(path),
+        Start::Template(name) => doc.show_template(&name),
     }
     grid.focus();
     window

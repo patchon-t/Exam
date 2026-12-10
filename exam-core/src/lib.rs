@@ -9,12 +9,15 @@ mod calc;
 pub mod edit;
 pub mod file;
 pub mod formula;
+mod layout;
 pub mod numfmt;
+pub mod templates;
 mod workbook;
 
 pub use file::{FileError, FileKind};
 pub use workbook::{
-    Borders, Cell, HAlign, Line, LineKind, Sheet, Style, Underline, VAlign, Value, Workbook, DEFAULT_FONT_SIZE, DEFAULT_ROW_HEIGHT,
+    Borders, Cell, HAlign, Line, LineKind, Sheet, Style, Underline, VAlign, Value, Workbook, DEFAULT_COL_WIDTH, DEFAULT_FONT_SIZE,
+    DEFAULT_ROW_HEIGHT,
 };
 
 /// Column name for a 0-based column index: 0 → "A", 25 → "Z", 26 → "AA".
@@ -39,7 +42,14 @@ pub fn cell_name(col: usize, row: usize) -> String {
 pub fn range_name(a: (usize, usize), b: (usize, usize)) -> String {
     let (c1, c2) = (a.0.min(b.0), a.0.max(b.0));
     let (r1, r2) = (a.1.min(b.1), a.1.max(b.1));
-    if c1 == c2 && r1 == r2 {
+    // Whole columns ("D:D") and whole rows ("2:2"), as Excel names them.
+    const LAST_COL: usize = 16_383;
+    const LAST_ROW: usize = 1_048_575;
+    if r1 == 0 && r2 == LAST_ROW && !(c1 == 0 && c2 == LAST_COL) {
+        format!("{}:{}", column_name(c1), column_name(c2))
+    } else if c1 == 0 && c2 == LAST_COL {
+        format!("{}:{}", r1 + 1, r2 + 1)
+    } else if c1 == c2 && r1 == r2 {
         cell_name(c1, r1)
     } else {
         format!("{}:{}", cell_name(c1, r1), cell_name(c2, r2))

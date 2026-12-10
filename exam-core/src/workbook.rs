@@ -1,6 +1,6 @@
 //! Workbook, sheets and cells.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The value shown in a cell. For a formula cell this is its last result.
 #[derive(Clone, Debug, PartialEq)]
@@ -100,6 +100,9 @@ pub struct Borders {
 pub const DEFAULT_FONT_SIZE: f64 = 11.0;
 /// The default row height, in points, as in Excel.
 pub const DEFAULT_ROW_HEIGHT: f64 = 15.0;
+/// Width of a column in points when it was not changed (75 pixels at 96 dpi,
+/// about 10 characters).
+pub const DEFAULT_COL_WIDTH: f64 = 56.25;
 
 /// How a cell looks. `Style::default()` is a plain cell.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -182,6 +185,10 @@ pub struct Sheet {
     /// Heights in points of rows that are not 15 points high (taller fonts,
     /// wrapped text).
     pub row_heights: BTreeMap<u32, f64>,
+    /// Rows whose height was set by hand: bigger text does not change them.
+    pub manual_rows: BTreeSet<u32>,
+    /// Widths in points of columns that are not the default width.
+    pub col_widths: BTreeMap<u32, f64>,
 }
 
 impl Sheet {
@@ -190,6 +197,8 @@ impl Sheet {
             name: name.into(),
             cells: BTreeMap::new(),
             row_heights: BTreeMap::new(),
+            manual_rows: BTreeSet::new(),
+            col_widths: BTreeMap::new(),
         }
     }
 
@@ -199,6 +208,11 @@ impl Sheet {
 
     pub fn set(&mut self, row: u32, col: u32, cell: Cell) {
         self.cells.insert((row, col), cell);
+    }
+
+    /// Width of a column in points.
+    pub fn col_width(&self, col: u32) -> f64 {
+        self.col_widths.get(&col).copied().unwrap_or(DEFAULT_COL_WIDTH)
     }
 
     /// Height of a row in points.

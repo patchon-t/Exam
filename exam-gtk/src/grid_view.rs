@@ -24,12 +24,44 @@ const HEAD_H: f64 = 24.0;
 /// Pixels per point of row height at zoom 1 (a 15 pt row is 24 px).
 const PX_PER_PT: f64 = ROW_H / exam_core::DEFAULT_ROW_HEIGHT;
 /// Pixels per point of font size at zoom 1 (11 pt text is 13 px).
-const FONT_PX_PER_PT: f64 = 13.0 / exam_core::DEFAULT_FONT_SIZE;
+pub(crate) const FONT_PX_PER_PT: f64 = 13.0 / exam_core::DEFAULT_FONT_SIZE;
 /// Space between the text and the edge of its cell, at zoom 1.
 const PAD: f64 = 6.0;
 /// Formatting a bigger selection (such as the whole sheet) changes only
 /// the cells that already exist.
 const MAX_FORMAT_CELLS: usize = 200_000;
+
+/// Distance in pixels from the start of the sheet to row or column `i`,
+/// where `sizes` holds the ones (in points) that are not `base` pixels.
+fn axis_start(sizes: &std::collections::BTreeMap<u32, f64>, base: f64, i: usize, zoom: f64) -> f64 {
+    let base = base * zoom;
+    let mut v = i as f64 * base;
+    for &size in sizes.range(..i.min(u32::MAX as usize) as u32).map(|(_, h)| h) {
+        v += size * PX_PER_PT * zoom - base;
+    }
+    v
+}
+
+/// The row or column at a distance in pixels from the start of the sheet.
+fn axis_at(sizes: &std::collections::BTreeMap<u32, f64>, base: f64, pos: f64, zoom: f64, count: usize) -> usize {
+    let base = base * zoom;
+    let (mut start, mut i) = (0.0, 0usize);
+    for (&k, &size) in sizes {
+        let k = k as usize;
+        let plain_end = start + (k - i) as f64 * base;
+        if pos < plain_end {
+            return i + ((pos - start) / base).max(0.0) as usize;
+        }
+        start = plain_end;
+        let px = size * PX_PER_PT * zoom;
+        if pos < start + px {
+            return k;
+        }
+        start += px;
+        i = k + 1;
+    }
+    (i + ((pos - start) / base).max(0.0) as usize).min(count - 1)
+}
 
 /// Height of a row in pixels.
 fn row_px(sheet: &Sheet, r: usize, zoom: f64) -> f64 {
@@ -38,36 +70,30 @@ fn row_px(sheet: &Sheet, r: usize, zoom: f64) -> f64 {
 
 /// Distance from the top of the sheet to the top of a row, in pixels.
 fn row_top(sheet: &Sheet, r: usize, zoom: f64) -> f64 {
-    let base = ROW_H * zoom;
-    let mut y = r as f64 * base;
-    for &h in sheet.row_heights.range(..r.min(u32::MAX as usize) as u32).map(|(_, h)| h) {
-        y += h * PX_PER_PT * zoom - base;
-    }
-    y
+    axis_start(&sheet.row_heights, ROW_H, r, zoom)
 }
 
 /// The row at a distance from the top of the sheet.
 fn row_at(sheet: &Sheet, y: f64, zoom: f64) -> usize {
-    let base = ROW_H * zoom;
-    let (mut top, mut r) = (0.0, 0usize);
-    for (&k, &h) in &sheet.row_heights {
-        let k = k as usize;
-        let plain_end = top + (k - r) as f64 * base;
-        if y < plain_end {
-            return r + ((y - top) / base).max(0.0) as usize;
-        }
-        top = plain_end;
-        let hh = h * PX_PER_PT * zoom;
-        if y < top + hh {
-            return k;
-        }
-        top += hh;
-        r = k + 1;
-    }
-    (r + ((y - top) / base).max(0.0) as usize).min(ROWS - 1)
+    axis_at(&sheet.row_heights, ROW_H, y, zoom, ROWS)
 }
 
-fn rgb(c: u32) -> (f64, f64, f64) {
+/// Width of a column in pixels.
+fn col_px(sheet: &Sheet, c: usize, zoom: f64) -> f64 {
+    sheet.col_width(c.min(u32::MAX as usize) as u32) * PX_PER_PT * zoom
+}
+
+/// Distance from the left of the sheet to the left of a column, in pixels.
+fn col_left(sheet: &Sheet, c: usize, zoom: f64) -> f64 {
+    axis_start(&sheet.col_widths, COL_W, c, zoom)
+}
+
+/// The column at a distance from the left of the sheet.
+fn col_at(sheet: &Sheet, x: f64, zoom: f64) -> usize {
+    axis_at(&sheet.col_widths, COL_W, x, zoom, COLS)
+}
+
+pub(crate) fn rgb(c: u32) -> (f64, f64, f64) {
     (
         ((c >> 16) & 255) as f64 / 255.0,
         ((c >> 8) & 255) as f64 / 255.0,
@@ -76,7 +102,7 @@ fn rgb(c: u32) -> (f64, f64, f64) {
 }
 
 /// The font of a cell.
-fn font_desc(st: &Style, zoom: f64) -> pango::FontDescription {
+pub(crate) fn font_desc(st: &Style, zoom: f64) -> pango::FontDescription {
     let mut fd = pango::FontDescription::new();
     if let Some(f) = &st.font {
         fd.set_family(f);
@@ -92,7 +118,7 @@ fn font_desc(st: &Style, zoom: f64) -> pango::FontDescription {
 }
 
 /// Underline and strikethrough of a cell.
-fn text_attrs(st: &Style) -> pango::AttrList {
+pub(crate) fn text_attrs(st: &Style) -> pango::AttrList {
     let attrs = pango::AttrList::new();
     match st.underline {
         Underline::None => {}
@@ -106,7 +132,7 @@ fn text_attrs(st: &Style) -> pango::AttrList {
 }
 
 /// Where the text of a cell goes across it.
-fn h_align(cell: &Cell) -> HAlign {
+pub(crate) fn h_align(cell: &Cell) -> HAlign {
     match (cell.style.halign, &cell.value) {
         (HAlign::General, Value::Number(_)) => HAlign::Right,
         (HAlign::General, Value::Bool(_) | Value::Error(_)) => HAlign::Center,
@@ -116,7 +142,7 @@ fn h_align(cell: &Cell) -> HAlign {
 }
 
 /// Draw one side of a cell border from (x1, y1) to (x2, y2).
-fn draw_line(cr: &gtk::cairo::Context, l: &Line, (x1, y1, x2, y2): (f64, f64, f64, f64), auto: (f64, f64, f64)) {
+pub(crate) fn draw_line(cr: &gtk::cairo::Context, l: &Line, (x1, y1, x2, y2): (f64, f64, f64, f64), auto: (f64, f64, f64)) {
     let (r, g, b) = l.color.map(rgb).unwrap_or(auto);
     let horizontal = y1 == y2;
     let (width, alpha, dash): (f64, f64, &[f64]) = match l.kind {
@@ -197,6 +223,10 @@ struct State {
     clip: Option<Clip>,
     /// Formatting picked up by the Format Painter, put on the next selection.
     painter: Option<Style>,
+    /// A column or row edge being dragged, and its size in points when the drag began.
+    resizing: Option<(Edge, f64)>,
+    /// Dragging over the column (true) or row (false) headers selects whole ones.
+    header_drag: Option<bool>,
 }
 
 /// A reference put into a formula by clicking cells: where it is in the
@@ -242,6 +272,16 @@ pub struct GridView {
     callbacks: Rc<Callbacks>,
 }
 
+/// The right edge of a column or the bottom edge of a row, in the headers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Edge {
+    Col(usize),
+    Row(usize),
+}
+
+/// Time and cell of the last button press, to notice a double click.
+type LastPress = Rc<std::cell::Cell<Option<(i64, (usize, usize))>>>;
+
 struct Colors {
     view: (f64, f64, f64),
     head: (f64, f64, f64),
@@ -250,11 +290,27 @@ struct Colors {
     text: (f64, f64, f64),
     muted: (f64, f64, f64),
     ink: (f64, f64, f64),
+    accent: (f64, f64, f64),
 }
 
-const ACCENT: (f64, f64, f64) = (0x3f as f64 / 255.0, 0xde as f64 / 255.0, 0x71 as f64 / 255.0);
+/// "#RRGGBB" as red, green, blue from 0 to 1.
+fn hex(s: &str) -> (f64, f64, f64) {
+    rgb(u32::from_str_radix(s.trim_start_matches('#'), 16).unwrap_or(0))
+}
 
+/// Grid colours, with the accent colour chosen in File → Options.
 fn colors(dark: bool) -> Colors {
+    let (main, _, ink_light, ink_dark) = crate::settings::get().accent.colors();
+    let accent = hex(main);
+    let mix = |a: (f64, f64, f64), b: (f64, f64, f64), t: f64| (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t, a.2 + (b.2 - a.2) * t);
+    let mut c = base_colors(dark);
+    c.accent = accent;
+    c.ink = hex(if dark { ink_dark } else { ink_light });
+    c.head_sel = mix(c.head, accent, if dark { 0.3 } else { 0.25 });
+    c
+}
+
+fn base_colors(dark: bool) -> Colors {
     let h = |x: u32| {
         (
             ((x >> 16) & 255) as f64 / 255.0,
@@ -271,6 +327,7 @@ fn colors(dark: bool) -> Colors {
             text: h(0xe8eaed),
             muted: h(0x9aa1ab),
             ink: h(0x5ee88a),
+            accent: h(0x3fde71),
         }
     } else {
         Colors {
@@ -281,6 +338,7 @@ fn colors(dark: bool) -> Colors {
             text: h(0x1f2328),
             muted: h(0x6a717b),
             ink: h(0x178a3f),
+            accent: h(0x3fde71),
         }
     }
 }
@@ -327,6 +385,8 @@ impl GridView {
             programmatic: false,
             clip: None,
             painter: None,
+            resizing: None,
+            header_drag: None,
         }));
         let gv = GridView {
             widget,
@@ -368,8 +428,45 @@ impl GridView {
         // Click and drag to select; double-click to edit.
         let drag = gtk::GestureDrag::new();
         let me = gv.clone();
+        // The drag gesture sees every press first, so a double-click is
+        // recognised here: two presses on the same cell within the
+        // desktop's double-click time.
+        let last_press: LastPress = Rc::default();
+        let last_edge: Rc<std::cell::Cell<Option<(i64, Edge)>>> = Rc::default();
         drag.connect_drag_begin(move |d, x, y| {
+            let now = glib::monotonic_time();
+            let limit = gtk::Settings::default().map_or(400, |s| s.gtk_double_click_time()) as i64 * 1000;
+            // Header edges: drag to resize, double-click to fit the contents.
+            if let Some(edge) = me.edge_at(x, y) {
+                me.commit_edit();
+                let double = matches!(last_edge.get(), Some((t, e)) if e == edge && now - t <= limit);
+                last_edge.set(if double { None } else { Some((now, edge)) });
+                if double {
+                    me.autofit(edge);
+                } else {
+                    let size = me.with_sheet(|sh, _| match edge {
+                        Edge::Col(c) => sh.col_width(c as u32),
+                        Edge::Row(r) => sh.row_height(r as u32),
+                    });
+                    me.state.borrow_mut().resizing = Some((edge, size));
+                }
+                return;
+            }
+            // Headers: select whole columns or rows.
+            if x < HEAD_W || y < HEAD_H {
+                me.commit_edit();
+                me.area.grab_focus();
+                me.header_press(x, y, d.current_event_state().contains(gdk::ModifierType::SHIFT_MASK));
+                return;
+            }
             let Some(cell) = me.hit(x, y) else { return };
+            let double = matches!(last_press.get(), Some((t, c)) if c == cell && now - t <= limit);
+            last_press.set(if double { None } else { Some((now, cell)) });
+            if double && !me.can_point() && !me.is_editing() && me.state.borrow().painter.is_none() {
+                me.select(cell, cell);
+                me.begin_edit(None, Mode::Edit);
+                return;
+            }
             if me.can_point() {
                 me.point_at(cell, cell, true);
                 return;
@@ -386,6 +483,18 @@ impl GridView {
         });
         let me = gv.clone();
         drag.connect_drag_update(move |d, ox, oy| {
+            let resizing = me.state.borrow().resizing;
+            if let Some((edge, start)) = resizing {
+                let z = me.state.borrow().zoom;
+                let delta = if matches!(edge, Edge::Col(_)) { ox } else { oy };
+                me.resize(edge, start + delta / (PX_PER_PT * z));
+                return;
+            }
+            let header = me.state.borrow().header_drag;
+            if let (Some(column), Some((sx, sy))) = (header, d.start_point()) {
+                me.header_extend(column, sx + ox, sy + oy);
+                return;
+            }
             if let Some((sx, sy)) = d.start_point() {
                 if let Some(cell) = me.hit(sx + ox, sy + oy) {
                     let pointing = me.state.borrow().point.filter(|p| p.dragging);
@@ -400,6 +509,12 @@ impl GridView {
         });
         let me = gv.clone();
         drag.connect_drag_end(move |_, _, _| {
+            me.state.borrow_mut().header_drag = None;
+            let resizing = me.state.borrow_mut().resizing.take();
+            if let Some((edge, _)) = resizing {
+                me.resized(edge);
+                return;
+            }
             if let Some(p) = me.state.borrow_mut().point.as_mut() {
                 p.dragging = false;
             }
@@ -410,14 +525,19 @@ impl GridView {
             }
         });
         area.add_controller(drag);
-        let click = gtk::GestureClick::new();
+
+        // A resize pointer over the edges between headers.
+        let motion = gtk::EventControllerMotion::new();
         let me = gv.clone();
-        click.connect_pressed(move |_, n, x, y| {
-            if n == 2 && me.hit(x, y).is_some() {
-                me.begin_edit(None, Mode::Edit);
-            }
+        motion.connect_motion(move |_, x, y| {
+            let name = match me.state.borrow().resizing.map(|r| r.0).or_else(|| me.edge_at(x, y)) {
+                Some(Edge::Col(_)) => Some("col-resize"),
+                Some(Edge::Row(_)) => Some("row-resize"),
+                None => None,
+            };
+            me.area.set_cursor_from_name(name);
         });
-        area.add_controller(click);
+        area.add_controller(motion);
 
         // Typed text goes through an input method, so Thai and other
         // keyboards and IBus/Fcitx input work. Typing starts the editor.
@@ -538,7 +658,6 @@ impl GridView {
             (self.hadj.value() / z, self.vadj.value() / z)
         };
         self.state.borrow_mut().zoom = zoom;
-        self.hadj.set_upper(COLS as f64 * COL_W * zoom);
         self.update_extent();
         self.update_pages(self.area.width() as f64, self.area.height() as f64);
         self.hadj.set_value(hf * zoom);
@@ -579,9 +698,14 @@ impl GridView {
         self.vadj.set_page_increment((h - HEAD_H).max(1.0) * 0.9);
     }
 
-    fn sizes(&self) -> (f64, f64) {
-        let z = self.state.borrow().zoom;
-        (COL_W * z, ROW_H * z)
+    /// Height of a plain row at this zoom.
+    fn row_h(&self) -> f64 {
+        ROW_H * self.state.borrow().zoom
+    }
+
+    /// Left edge and width of a column, in pixels from the start of the sheet.
+    fn col_span(&self, c: usize) -> (f64, f64) {
+        self.with_sheet(|sh, z| (col_left(sh, c, z), col_px(sh, c, z)))
     }
 
     /// Run `f` with the sheet on show and the zoom.
@@ -594,24 +718,23 @@ impl GridView {
 
     /// The scrollable height follows the row heights.
     fn update_extent(&self) {
-        let h = self.with_sheet(|sh, z| row_top(sh, ROWS, z));
+        let (w, h) = self.with_sheet(|sh, z| (col_left(sh, COLS, z), row_top(sh, ROWS, z)));
+        self.hadj.set_upper(w);
         self.vadj.set_upper(h);
     }
 
     fn hit(&self, x: f64, y: f64) -> Option<(usize, usize)> {
-        let (cw, _) = self.sizes();
         if x < HEAD_W || y < HEAD_H {
             return None;
         }
-        let c = ((x - HEAD_W + self.hadj.value()) / cw) as usize;
+        let c = self.with_sheet(|sh, z| col_at(sh, x - HEAD_W + self.hadj.value(), z));
         let r = self.with_sheet(|sh, z| row_at(sh, y - HEAD_H + self.vadj.value(), z));
         Some((c.min(COLS - 1), r.min(ROWS - 1)))
     }
 
     fn scroll_to(&self, (c, r): (usize, usize)) {
-        let (cw, _) = self.sizes();
+        let (x, cw) = self.col_span(c);
         let (y, rh) = self.with_sheet(|sh, z| (row_top(sh, r, z), row_px(sh, r, z)));
-        let x = c as f64 * cw;
         if x < self.hadj.value() {
             self.hadj.set_value(x);
         } else if x + cw > self.hadj.value() + self.hadj.page_size() {
@@ -676,6 +799,190 @@ impl GridView {
             sum,
             style,
         }
+    }
+
+    /// The header edge under the pointer, if it is within a few pixels of one.
+    fn edge_at(&self, x: f64, y: f64) -> Option<Edge> {
+        const NEAR: f64 = 4.0;
+        if y < HEAD_H && x > HEAD_W {
+            let sx = x - HEAD_W + self.hadj.value();
+            let c = self.with_sheet(|sh, z| col_at(sh, sx, z));
+            let (left, w) = self.col_span(c);
+            if sx - left <= NEAR && c > 0 {
+                return Some(Edge::Col(c - 1));
+            }
+            if left + w - sx <= NEAR {
+                return Some(Edge::Col(c));
+            }
+        } else if x < HEAD_W && y > HEAD_H {
+            let sy = y - HEAD_H + self.vadj.value();
+            let (r, top, h) = self.with_sheet(|sh, z| {
+                let r = row_at(sh, sy, z);
+                (r, row_top(sh, r, z), row_px(sh, r, z))
+            });
+            if sy - top <= NEAR && r > 0 {
+                return Some(Edge::Row(r - 1));
+            }
+            if top + h - sy <= NEAR {
+                return Some(Edge::Row(r));
+            }
+        }
+        None
+    }
+
+    /// Columns or rows that a resize changes: all selected whole columns
+    /// (or rows) if the dragged one is among them, otherwise just that one.
+    fn resize_targets(&self, edge: Edge) -> Vec<usize> {
+        let (c1, r1, c2, r2) = self.selection();
+        match edge {
+            Edge::Col(c) if r1 == 0 && r2 == ROWS - 1 && (c1..=c2).contains(&c) => (c1..=c2).collect(),
+            Edge::Row(r) if c1 == 0 && c2 == COLS - 1 && (r1..=r2).contains(&r) => (r1..=r2).collect(),
+            Edge::Col(c) | Edge::Row(c) => vec![c],
+        }
+    }
+
+    /// Set the width (points) of a column or height of a row, while dragging.
+    fn resize(&self, edge: Edge, size: f64) {
+        // Excel steps: widths in whole pixels, heights in 0.75 pt.
+        let size = match edge {
+            Edge::Col(_) => (size.max(2.0) / 0.75).round() * 0.75,
+            Edge::Row(_) => (size.max(2.25) / 0.75).round() * 0.75,
+        };
+        let targets = self.resize_targets(edge);
+        {
+            let s = self.state.borrow();
+            let mut book = s.book.borrow_mut();
+            let Some(sheet) = book.sheets.get_mut(s.sheet) else { return };
+            for i in targets {
+                let i = i as u32;
+                match edge {
+                    Edge::Col(_) => {
+                        if (size - exam_core::DEFAULT_COL_WIDTH).abs() < 0.01 {
+                            sheet.col_widths.remove(&i);
+                        } else {
+                            sheet.col_widths.insert(i, size);
+                        }
+                    }
+                    Edge::Row(_) => {
+                        sheet.row_heights.insert(i, size);
+                        sheet.manual_rows.insert(i);
+                    }
+                }
+            }
+        }
+        self.update_extent();
+        self.area.queue_draw();
+        self.place_editor();
+        let text = match edge {
+            Edge::Col(_) => format!(
+                "Width: {:.2} ({} pixels)",
+                (size * 4.0 / 3.0 - 5.0) / 7.0,
+                (size * 4.0 / 3.0).round()
+            ),
+            Edge::Row(_) => format!("Height: {size:.2} ({} pixels)", (size * 4.0 / 3.0).round()),
+        };
+        self.message(&text);
+    }
+
+    /// A resize ended: the workbook changed.
+    fn resized(&self, _edge: Edge) {
+        self.emit_changed();
+    }
+
+    /// Double-click on a header edge: fit the column to its widest text,
+    /// or the row to its tallest text.
+    fn autofit(&self, edge: Edge) {
+        let targets = self.resize_targets(edge);
+        match edge {
+            Edge::Col(_) => {
+                for c in targets {
+                    let widest = self.with_sheet(|sh, _| {
+                        let mut widest: f64 = 0.0;
+                        for (&(_, cc), cell) in sh.cells.iter() {
+                            if cc as usize != c || !cell.has_content() || cell.style.wrap {
+                                continue;
+                            }
+                            let layout = self.area.create_pango_layout(Some(&cell.display().text));
+                            layout.set_font_description(Some(&font_desc(&cell.style, 1.0)));
+                            layout.set_attributes(Some(&text_attrs(&cell.style)));
+                            let indent = cell.style.indent as f64 * 9.0;
+                            widest = widest.max(layout.pixel_size().0 as f64 + 2.0 * PAD + indent + 2.0);
+                        }
+                        widest
+                    });
+                    let pt = if widest > 0.0 {
+                        widest / PX_PER_PT
+                    } else {
+                        exam_core::DEFAULT_COL_WIDTH
+                    };
+                    self.resize(Edge::Col(c), pt);
+                }
+            }
+            Edge::Row(_) => {
+                {
+                    let s = self.state.borrow();
+                    let mut book = s.book.borrow_mut();
+                    if let Some(sheet) = book.sheets.get_mut(s.sheet) {
+                        for &r in &targets {
+                            sheet.manual_rows.remove(&(r as u32));
+                            sheet.row_heights.remove(&(r as u32));
+                        }
+                    }
+                }
+                for &r in &targets {
+                    self.fit_rows(r, r);
+                }
+                self.update_extent();
+                self.area.queue_draw();
+                self.place_editor();
+            }
+        }
+        self.emit_changed();
+    }
+
+    /// A press on the headers: select a whole column, a whole row, or (in
+    /// the corner) everything.
+    fn header_press(&self, x: f64, y: f64, shift: bool) {
+        let column = y < HEAD_H;
+        if x < HEAD_W && y < HEAD_H {
+            self.select((0, 0), (COLS - 1, ROWS - 1));
+            return;
+        }
+        self.state.borrow_mut().header_drag = Some(column);
+        let at = self.header_index(column, x, y);
+        let anchor = self.state.borrow().anchor;
+        if column {
+            let from = if shift { anchor.0 } else { at };
+            self.select((from, 0), (at, ROWS - 1));
+        } else {
+            let from = if shift { anchor.1 } else { at };
+            self.select((0, from), (COLS - 1, at));
+        }
+    }
+
+    fn header_index(&self, column: bool, x: f64, y: f64) -> usize {
+        self.with_sheet(|sh, z| {
+            if column {
+                col_at(sh, (x - HEAD_W).max(0.0) + self.hadj.value(), z)
+            } else {
+                row_at(sh, (y - HEAD_H).max(0.0) + self.vadj.value(), z)
+            }
+        })
+    }
+
+    fn header_extend(&self, column: bool, x: f64, y: f64) {
+        let at = self.header_index(column, x, y);
+        let anchor = self.state.borrow().anchor;
+        if column {
+            self.select(anchor, (at, ROWS - 1));
+        } else {
+            self.select(anchor, (COLS - 1, at));
+        }
+    }
+
+    /// The sheet on screen (0-based).
+    pub fn sheet_index(&self) -> usize {
+        self.state.borrow().sheet
     }
 
     /// Show another sheet of the workbook.
@@ -757,7 +1064,7 @@ impl GridView {
                 self.move_to((0, r), shift);
             }
             gdk::Key::Page_Up | gdk::Key::Page_Down => {
-                let (_, rh) = self.sizes();
+                let rh = self.row_h();
                 let rows = ((self.vadj.page_size() / rh) as usize).max(1);
                 // Rows that are taller than usual make a page a few rows shorter; good enough.
                 let (c, r) = self.moving_end(shift);
@@ -1535,8 +1842,12 @@ impl GridView {
             rows.extend(sheet.cells.range((a, 0)..=(b, u32::MAX)).map(|(&(r, _), _)| r));
             let mut changed = false;
             for r in rows {
+                // A height set by hand stays.
+                if sheet.manual_rows.contains(&r) {
+                    continue;
+                }
                 let mut px: f64 = 0.0;
-                for (_, cell) in sheet.cells.range((r, 0)..=(r, u32::MAX)) {
+                for (&(_, c), cell) in sheet.cells.range((r, 0)..=(r, u32::MAX)) {
                     let st = &cell.style;
                     if st.size.is_none() && st.font.is_none() && !st.wrap {
                         continue;
@@ -1545,7 +1856,8 @@ impl GridView {
                     let layout = self.area.create_pango_layout(Some(if text.is_empty() { "Ag" } else { &text }));
                     layout.set_font_description(Some(&font_desc(st, 1.0)));
                     if st.wrap && cell.has_content() {
-                        layout.set_width(((COL_W - 2.0 * PAD) * pango::SCALE as f64) as i32);
+                        let cw = col_px(sheet, c as usize, 1.0);
+                        layout.set_width(((cw - 2.0 * PAD) * pango::SCALE as f64) as i32);
                         layout.set_wrap(pango::WrapMode::WordChar);
                     }
                     px = px.max(layout.pixel_size().1 as f64 + 8.0);
@@ -1589,9 +1901,9 @@ impl GridView {
         }) else {
             return;
         };
-        let (cw, _) = self.sizes();
+        let (left, cw) = self.col_span(c);
         let (top, rh) = self.with_sheet(|sh, z| (row_top(sh, r, z), row_px(sh, r, z)));
-        let x = HEAD_W + c as f64 * cw - self.hadj.value();
+        let x = HEAD_W + left - self.hadj.value();
         let y = HEAD_H + top - self.vadj.value();
         let z = self.state.borrow().zoom;
         let attrs = text_attrs(&style);
@@ -1613,9 +1925,9 @@ impl GridView {
         let Some(r) = self.state.borrow().editing.as_ref().map(|e| e.cell.1) else {
             return;
         };
-        let (cw, _) = self.sizes();
+        let (left, cw) = self.col_span(c);
         let rh = self.with_sheet(|sh, z| row_px(sh, r, z));
-        let x = HEAD_W + c as f64 * cw - self.hadj.value();
+        let x = HEAD_W + left - self.hadj.value();
         let layout = self.editor.create_pango_layout(Some(&self.editor.text()));
         layout.set_attributes(self.editor.attributes().as_ref());
         let text_w = layout.pixel_size().0 as f64 + 16.0;
@@ -1629,14 +1941,22 @@ impl GridView {
         let dark = theme::is_dark();
         let col = colors(dark);
         let z = s.zoom;
-        let cw = COL_W * z;
         let (ox, oy) = (self.hadj.value(), self.vadj.value());
         let book = s.book.borrow();
         let empty = Sheet::default();
         let sheet = book.sheets.get(s.sheet).unwrap_or(&empty);
-        let first_c = (ox / cw) as usize;
-        let n_c = ((w - HEAD_W) / cw).ceil() as usize + 2;
-        let last_c = (first_c + n_c).min(COLS);
+        // Columns on screen: (left on screen, width).
+        let first_c = col_at(sheet, ox, z);
+        let mut cols = Vec::new();
+        let mut x = HEAD_W + col_left(sheet, first_c, z) - ox;
+        let mut c = first_c;
+        while c < COLS && x < w {
+            let cw = col_px(sheet, c, z);
+            cols.push((x, cw));
+            x += cw;
+            c += 1;
+        }
+        let last_c = c;
         // Rows on screen: (row, top on screen, height).
         let first_r = row_at(sheet, oy, z);
         let mut rows = Vec::new();
@@ -1649,7 +1969,13 @@ impl GridView {
             r += 1;
         }
         let last_r = r;
-        let x_of = |c: usize| HEAD_W + c as f64 * cw - ox;
+        let x_of = |c: usize| match c.checked_sub(first_c).and_then(|i| cols.get(i)) {
+            Some(&(x, _)) => x,
+            None => HEAD_W + col_left(sheet, c, z) - ox,
+        };
+        let cw_of = |c: usize| col_px(sheet, c, z);
+        // Width from the left of column `c1` to the right of `c2`.
+        let width = |c1: usize, c2: usize| x_of(c2) + cw_of(c2) - x_of(c1);
         let y_of = |r: usize| match r.checked_sub(first_r).and_then(|i| rows.get(i)) {
             Some(&(_, y, _)) => y,
             None => HEAD_H + row_top(sheet, r, z) - oy,
@@ -1679,16 +2005,16 @@ impl GridView {
                 } else {
                     cr.set_source_rgb(fr, fg, fb);
                 }
-                cr.rectangle(x_of(*c), y_of(*r), cw, rh_of(*r));
+                cr.rectangle(x_of(*c), y_of(*r), cw_of(*c), rh_of(*r));
                 let _ = cr.fill();
             }
         }
         // Selection fill (not under the active cell).
         if c1 != c2 || r1 != r2 {
             let (sy, sh) = span(r1, r2);
-            cr.set_source_rgba(ACCENT.0, ACCENT.1, ACCENT.2, 0.20);
-            cr.rectangle(x_of(c1), sy, (c2 - c1 + 1) as f64 * cw, sh);
-            cr.rectangle(x_of(a.0), y_of(a.1), cw, rh_of(a.1));
+            cr.set_source_rgba(col.accent.0, col.accent.1, col.accent.2, 0.20);
+            cr.rectangle(x_of(c1), sy, width(c1, c2), sh);
+            cr.rectangle(x_of(a.0), y_of(a.1), cw_of(a.0), rh_of(a.1));
             cr.set_fill_rule(gtk::cairo::FillRule::EvenOdd);
             let _ = cr.fill();
             cr.set_fill_rule(gtk::cairo::FillRule::Winding);
@@ -1717,7 +2043,7 @@ impl GridView {
             if *bd == Borders::default() {
                 continue;
             }
-            let (x, y, rh) = (x_of(*c), y_of(*r), rh_of(*r));
+            let (x, y, rh, cw) = (x_of(*c), y_of(*r), rh_of(*r), cw_of(*c));
             let sides = [
                 (bd.top, (x, y, x + cw, y)),
                 (bd.bottom, (x, y + rh, x + cw, y + rh)),
@@ -1743,7 +2069,7 @@ impl GridView {
             if shown.text.is_empty() {
                 continue;
             }
-            let (x0, y0, rh) = (x_of(*c), y_of(*r), rh_of(*r));
+            let (x0, y0, rh, cw) = (x_of(*c), y_of(*r), rh_of(*r), cw_of(*c));
             let fd = font_desc(st, z);
             let attrs = text_attrs(st);
             let make = |t: &str| {
@@ -1824,13 +2150,13 @@ impl GridView {
             let (pc1, pr1) = (p.from.0.min(p.to.0), p.from.1.min(p.to.1));
             let (pc2, pr2) = (p.from.0.max(p.to.0), p.from.1.max(p.to.1));
             let (py, ph) = span(pr1, pr2);
-            cr.set_source_rgb(ACCENT.0 * 0.7, ACCENT.1 * 0.7, ACCENT.2 * 0.7);
+            cr.set_source_rgb(col.accent.0 * 0.7, col.accent.1 * 0.7, col.accent.2 * 0.7);
             cr.set_line_width(2.0);
             cr.set_dash(&[5.0, 3.0], 0.0);
             cr.rectangle(
                 x_of(pc1).round() + 1.0,
                 py.round() + 1.0,
-                ((pc2 - pc1 + 1) as f64 * cw).round() - 2.0,
+                width(pc1, pc2).round() - 2.0,
                 ph.round() - 2.0,
             );
             let _ = cr.stroke();
@@ -1840,8 +2166,8 @@ impl GridView {
         // Active cell border and fill handle.
         let (ay, bh) = span(r1, r2);
         let ax = x_of(c1);
-        let bw = (c2 - c1 + 1) as f64 * cw;
-        let ink = (ACCENT.0 * 0.85, ACCENT.1 * 0.85, ACCENT.2 * 0.85);
+        let bw = width(c1, c2);
+        let ink = (col.accent.0 * 0.85, col.accent.1 * 0.85, col.accent.2 * 0.85);
         set(ink);
         cr.set_line_width(2.0);
         if s.painter.is_some() {
@@ -1891,7 +2217,7 @@ impl GridView {
         cr.rectangle(HEAD_W, 0.0, w, HEAD_H);
         cr.clip();
         for c in first_c..last_c {
-            header(column_name(c), x_of(c), 0.0, cw, HEAD_H, (c1..=c2).contains(&c), true);
+            header(column_name(c), x_of(c), 0.0, cw_of(c), HEAD_H, (c1..=c2).contains(&c), true);
         }
         cr.restore().ok();
         cr.save().ok();

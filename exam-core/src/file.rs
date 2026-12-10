@@ -334,6 +334,16 @@ impl Workbook {
         if sheets.is_empty() {
             sheets.push(Sheet::new("Sheet1"));
         }
+        if matches!(FileKind::from_path(path), Some(FileKind::Xlsx | FileKind::Xlsm)) {
+            let mut sizes = crate::layout::read(path);
+            for sheet in &mut sheets {
+                if let Some(l) = sizes.remove(&sheet.name) {
+                    sheet.col_widths = l.col_widths;
+                    sheet.manual_rows = l.row_heights.keys().copied().collect();
+                    sheet.row_heights.extend(l.row_heights);
+                }
+            }
+        }
         let mut book = Workbook { sheets };
         // Formulas Exam can calculate are calculated again; the others keep
         // the result saved in the file.
@@ -349,6 +359,11 @@ impl Workbook {
             ws.set_name(&sheet.name)?;
             for (&r, &h) in &sheet.row_heights {
                 ws.set_row_height(r, h)?;
+            }
+            for (&c, &w) in &sheet.col_widths {
+                if let Ok(col) = u16::try_from(c) {
+                    ws.set_column_width_pixels(col, crate::layout::points_to_pixels(w))?;
+                }
             }
             for (&(r, c), cell) in &sheet.cells {
                 let col = u16::try_from(c).map_err(|_| FileError(format!("Column {c} is past the last column Excel allows")))?;
@@ -487,9 +502,16 @@ mod tests {
             },
         );
         s.row_heights.insert(0, 31.5);
+        s.col_widths.insert(0, 120.0);
+        s.col_widths.insert(3, 30.0);
         wb.save_xlsx(&path).unwrap();
         let back = Workbook::open(&path).unwrap();
         let b = &back.sheets[0];
+        assert_eq!(b.col_widths.get(&0), Some(&120.0));
+        assert_eq!(b.col_widths.get(&3), Some(&30.0));
+        assert_eq!(b.col_widths.len(), 2);
+        assert_eq!(b.row_heights.get(&0), Some(&31.5));
+        assert!(b.manual_rows.contains(&0));
         assert_eq!(b.get(0, 0).unwrap().style, fancy);
         assert_eq!(b.get(1, 0).unwrap().style, Style::default());
         assert_eq!(

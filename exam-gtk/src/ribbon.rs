@@ -1072,8 +1072,9 @@ impl Ribbon {
         tab_bar.append(&file);
 
         let stack = gtk::Stack::new();
-        stack.set_transition_type(gtk::StackTransitionType::Crossfade);
-        stack.set_transition_duration(120);
+        // Switching tabs slides the commands sideways, toward the tab chosen.
+        stack.set_transition_type(gtk::StackTransitionType::SlideLeftRight);
+        stack.set_transition_duration(220);
         stack.set_hhomogeneous(false);
 
         let body = gtk::Revealer::new();

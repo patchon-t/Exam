@@ -56,6 +56,8 @@ pub fn image(name: &str, size: i32) -> gtk::Image {
     img.set_pixel_size(size);
     if is_painted(name) {
         img.set_icon_name(Some(&painted_name(name, theme::is_dark())));
+        // Greyed by CSS when Options asks for plain icons.
+        img.add_css_class("painted");
         PAINTED.with(|p| p.borrow_mut().push((img.downgrade(), name.to_string())));
     } else {
         img.set_icon_name(Some(&format!("exam-{name}-symbolic")));
